@@ -7023,6 +7023,8 @@ It is a development dependency, and it is not in the served bundle. The patterns
 
 *Rejected: dismissing the alert as tolerable.* It was the fallback if the tools had broken under 11. They did not.
 
+**Amended 2026-12-11.** Advisories published since reach minimatch 11.0.0 to 11.0.7 (quadratic compile time, `escape()` mismatches, an unbounded pattern cache), so the override's floor is now `^11.0.8`. Others reach cross-spawn below 7.1.1 (command and argument injection on Windows), which `eslint` takes at `^7.0.6`; the lockfile now resolves 7.1.2 with no override. Both are development dependencies and neither is in the served bundle. The scheduled Security run of 2026-12-07 failed on them in `dashboard-dependencies`.
+
 ---
 
 ## D-352 — Ingest runs in an image and a container of its own, added by an override file the platform never needs
