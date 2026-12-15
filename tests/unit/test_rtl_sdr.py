@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import sys
 import time
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 
+from meridian_client.assignment_message import Assignment, ElementSet
+from meridian_client.credentials import StationCredentials
 from meridian_client.reception import rtl_sdr
 from meridian_client.reception.protocols import (
     CapturePlan,
@@ -16,8 +21,12 @@ from meridian_client.reception.protocols import (
     StationClocks,
 )
 from meridian_client.reception.rtl_sdr import RtlSdrReceiver
-from meridian_client.station_config import ConfigError, load_station_config
-from meridian_client.station_wiring import build_receiver
+from meridian_client.station_config import (
+    ConfigError,
+    StationPaths,
+    load_station_config,
+)
+from meridian_client.station_wiring import build_executor, build_receiver
 
 NOW = datetime(2026, 12, 15, 12, tzinfo=UTC)
 SAMPLES = b"\x80\x7f" * 1024
@@ -173,3 +182,73 @@ def test_disk_guard_follows_actual_raw_byte_rate(tmp_path):
     path.write_text(body + "[receiver.recordings]\n")
     with pytest.raises(ConfigError, match="replay recordings"):
         load_station_config(path)
+
+
+def test_simulated_capture_through_installed_wrapper(tmp_path, monkeypatch):
+    """The example's supervisor, real wrapper and store with two fake programs."""
+    stand_in(tmp_path, monkeypatch, START + WRITE + WAIT)
+    program = tmp_path / "satdump"
+    program.write_text(
+        f"#!{sys.executable}\n"
+        + """
+import os, sys
+from pathlib import Path
+assert sys.argv[1:4] == ['pipeline', 'meteor_m2-x_lrpt', 'baseband']
+assert Path(sys.argv[4]).read_bytes() == Path(os.environ['SIMULATED_PASS']).read_bytes()
+assert sys.argv[6:] == ['--samplerate', '1024000', '--baseband_format', 'cu8']
+(Path(sys.argv[5]) / 'dataset.json').write_bytes(b'{"simulated": true}')
+"""
+    )
+    program.chmod(0o700)
+    monkeypatch.setenv(
+        "PATH", os.environ["PATH"] + os.pathsep + str(Path(sys.executable).parent)
+    )
+    example = (
+        Path(__file__).resolve().parents[2] / "deploy/station/station.toml.example"
+    )
+    config = replace(
+        load_station_config(example), paths=StationPaths.under(tmp_path / "state")
+    )
+    executor = build_executor(
+        config,
+        StationCredentials("st_7fa3c1", "test", "test", 30, simulated=True),
+        StationClocks(wall=lambda: NOW),
+    )
+    assignment = Assignment(
+        "as_1",
+        "norad:57166",
+        NOW - timedelta(milliseconds=1),
+        NOW,
+        137_900_000,
+        "lrpt",
+        40,
+        None,
+        ElementSet(NOW, "1", "2"),
+        0,
+        1,
+    )
+    executor.begin(assignment)
+    try:
+        assert executor.status(assignment).state == "listening"
+    finally:
+        executor.end(assignment)
+    deadline = time.monotonic() + 5
+    results = executor.take_completed()
+    while not results and time.monotonic() < deadline:
+        time.sleep(0.01)
+        results = executor.take_completed()
+    (result,) = results
+    # The catalogue alone says nothing about frame counts or signal detection.
+    assert result.outcome == "aborted"
+    assert result.decode is not None and result.decode.frames_decoded is None
+    assert result.signal is None
+    (product,) = result.products
+    content = b'{"simulated": true}'
+    digest = hashlib.sha256(content).hexdigest()
+    assert product == {
+        "kind": "dataset",
+        "sha256": digest,
+        "size_bytes": len(content),
+        "uri": f"station:products/{digest}",
+    }
+    assert (config.paths.products / digest).read_bytes() == content

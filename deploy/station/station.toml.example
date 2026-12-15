@@ -1,0 +1,31 @@
+# Stage 40 commissioning example. Tested with simulated samples only.
+# Set the platform URL and check the installed SatDump 2 pipeline's products.
+[station]
+base_url = "https://platform.example"
+state_dir = "/var/lib/meridian-station"
+
+[receiver]
+kind = "rtl_sdr"
+sample_rate_hz = 1024000
+
+[decoders.lrpt]
+# Repeat --product KIND PATH for each file to retain, relative to decoder_output.
+# dataset.json is a catalogue. Name the desired image separately after replay.
+argv = [
+  "meridian-satdump", "{recording}", "{report_path}",
+  "--output-dir", "{output_dir}",
+  "--sample-rate-hz", "{sample_rate_hz}", "--sample-format", "{sample_format}",
+  "--pipeline", "meteor_m2-x_lrpt",
+  "--product", "dataset", "dataset.json",
+]
+timeout_s = 900
+
+[disk]
+# The write rate follows the receiver rate automatically.
+margin = 1.25
+reserve_bytes = 1073741824
+
+[retention]
+# For commissioning. Review free space and turn this off after validation.
+keep_recordings = true
+products_max_bytes = 2147483648

@@ -7407,6 +7407,24 @@ A fresh workspace also prevents recovery from handing over an older replay.
 
 ---
 
+## D-397 — The station service runs under its own account
+
+**2026-12-15 · proposed** · *Stage 40. Applies D-023, D-024, D-123 and D-127.*
+
+A station is installed independently of the platform. Its systemd unit uses
+the client alone in a virtual environment, a root-owned configuration file and
+a private state directory. A device rule grants the service account access to
+the receiver. The service needs no elevated capabilities and stops all child
+processes together. On the next start the manifests drive recovery.
+
+The service runs an already registered station. Exit 1 or 2 needs an operator
+to inspect the configuration or credentials. Retrying a revoked token or
+registering on every restart would hide that failure. Other failures trigger
+a restart after fifteen seconds. The commissioning example retains recordings
+for offline validation and uses D-396's catalogue as its only declared file.
+
+---
+
 ## Open
 
 All four questions carried from `MSP-SPEC.md` §9 are now resolved.
@@ -7811,6 +7829,7 @@ All four questions carried from `MSP-SPEC.md` §9 are now resolved.
 | D-370 the station planner, and the batched coarse scan | `platform/src/meridian/api/public/{plan,plan_search,plan_model,models/plan,models/plan_model,surface}.py`; `platform/src/meridian/orbit/{pass_search,skyfield_service,range_rate}.py`; `platform/src/meridian/prediction/planner_file.py`; `platform/src/meridian/cli_model.py`; `platform/src/meridian/config.py`; `platform/src/meridian/api/rate_limits.py`; `platform/src/meridian/log_redaction.py`; `deploy/front/nginx.conf`; `deploy/{docker-compose.yml,.env.example}`; `dashboard/src/{Plan,plan,route,Nav,App,WaysIn}.ts(x)`; `dashboard/src/app.css`; `docs/{THREAT-MODEL,OPERATIONS}.md`; `tests/unit/{test_station_plan,test_pass_search,test_pass_windows_reference,test_public_privacy,test_front_config,test_log_redaction}.py`; `tests/integration/test_public_plan_endpoint.py`; `dashboard/src/plan.test.ts` |
 | D-395 physical RTL-SDR capture | `client/src/meridian_client/reception/{rtl_sdr,process_group,subprocess_decoder}.py`, `station_config.py`, `station_wiring.py`, `tests/unit/test_rtl_sdr.py` |
 | D-396 offline SatDump wrapper and replay isolation | `client/src/meridian_client/{satdump,replay}.py`, `client/pyproject.toml`, `tests/unit/{test_satdump,test_station_runners}.py`, `ATTRIBUTION.md` |
+| D-397 station service and commissioning | `deploy/station/{meridian-station.service,station.toml.example}`, `docs/OPERATIONS.md`, `tests/unit/test_rtl_sdr.py` |
 
 **On the joint review.** `MSP-SPEC.md` required a joint review by all three team members before Phase 1 implementation began. That review did not take place as a meeting. D-012 through D-022 were written instead: every gap the review would have been convened to find is recorded above with its reasoning and its rejected alternative, and the specification is frozen at 0.1 by that written record.
 
