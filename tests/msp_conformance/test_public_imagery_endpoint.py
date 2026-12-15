@@ -150,13 +150,14 @@ class Published:
         source_class: str = "high_resolution",
         acquired_at: str = "2026-11-16T05:21:00Z",
         files: dict[str, bytes] = FILES,
+        changes: dict[str, Any] | None = None,
     ) -> str:
         body = manifest(
             area_id=area_id,
             source_class=source_class,
             acquired_at=acquired_at,
             files=files,
-        )
+        ) | (changes or {})
         data = json.dumps(body, sort_keys=True, separators=(",", ":")).encode()
         name = hashlib.sha256(data).hexdigest()[:12]
         directory = self.root / name
@@ -169,7 +170,7 @@ class Published:
                 "hash": name,
                 "area_id": area_id,
                 "source_class": source_class,
-                "source_id": "sentinel2_l2a",
+                "source_id": body["source_id"],
                 "acquired_at": acquired_at,
                 "published_at": "2026-11-18T06:00:00Z",
                 "size_bytes": sum(len(one) for one in files.values()) + len(data),
@@ -270,6 +271,7 @@ def test_a_published_scene_is_listed_with_what_its_card_needs(
         "display": f"/imagery/{name}/display.png",
         "size_bytes": published.entries[0]["size_bytes"],
         "simulated": False,
+        "placement": None,
     }
 
 
@@ -518,3 +520,67 @@ def test_an_entry_that_disagrees_with_its_manifest_about_simulation_is_refused(
     published.write()
 
     assert client.get("/api/v1/imagery").status_code == 500
+
+
+RECEPTION = {
+    "station_id": "station-001",
+    "observation_id": 812,
+    "revision": 1,
+    "verdict": {"probability_usable": 0.91, "route": "full", "method": "verdict-1"},
+    "placement": {
+        "verdict": "unverified",
+        "reason": "95% of coast offsets within 14.2 km, over 10 km",
+        "matched": 40,
+        "unmatched": 9,
+        "median_km": 9.1,
+        "p95_km": 14.2,
+        "strips_covered": 5,
+        "decoder_p95_km": None,
+        "line_times": "decoder",
+        "element_set_epoch": "2026-11-15T18:00:00Z",
+    },
+}
+
+
+def received(published: Published) -> str:
+    return published.scene(
+        source_class="received",
+        changes={
+            "schema": "imagery-manifest-2",
+            "source_id": "meridian_received",
+            "platform": "Meteor-M N2-4",
+            "instrument": "MSU-MR",
+            "cloud_fraction": None,
+            "reception": RECEPTION,
+        },
+    )
+
+
+def test_a_received_scene_is_listed_with_its_placement_and_served_whole(
+    client: TestClient, published: Published
+) -> None:
+    """D-406: the card can warn, and the manifest is the one published."""
+    archive = published.scene()
+    name = received(published)
+
+    items = client.get("/api/v1/imagery").json()["items"]
+    detail = client.get(f"/api/v1/imagery/{name}").json()
+    stored = json.loads((published.root / name / "manifest.json").read_bytes())
+
+    placements = {one["hash"]: one["placement"] for one in items}
+    assert placements == {archive: None, name: "unverified"}
+    assert detail["manifest"] == stored
+    assert detail["manifest"]["reception"]["station_id"] == "station-001"
+    received_only = client.get("/api/v1/imagery?source_class=received").json()
+    assert [one["hash"] for one in received_only["items"]] == [name]
+
+
+def test_a_received_scene_in_the_archive_schema_is_not_served(
+    client: TestClient, published: Published
+) -> None:
+    name = published.scene(
+        source_class="received",
+        changes={"source_id": "meridian_received", "reception": RECEPTION},
+    )
+
+    assert client.get(f"/api/v1/imagery/{name}").status_code == 500

@@ -298,6 +298,9 @@ def _scene(entry: ImageryIndexEntry, manifest: SceneManifest) -> ImageryScene:
         display=f"{FILES_PREFIX}/{entry.hash}/display.png",
         size_bytes=entry.size_bytes,
         simulated=entry.simulated,
+        placement=(
+            None if manifest.reception is None else manifest.reception.placement.verdict
+        ),
     )
 
 

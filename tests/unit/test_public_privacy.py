@@ -188,6 +188,7 @@ REVIEWED = {
         "display",
         "hash",
         "instrument",
+        "placement",
         "platform",
         "published_at",
         "simulated",

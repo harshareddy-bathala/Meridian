@@ -2,13 +2,13 @@
 //
 // The listing is every scene of a published area, newest acquisition first,
 // with what a gallery card needs. One scene is its manifest
-// (`imagery-manifest-1`): the box, the zooms, every marker with the records it
+// (`imagery-manifest-1`, or `-2` for a received one): the box, the zooms, every marker with the records it
 // cites, the caption and the files. A scene's files are served at the base its
 // detail names, same-origin, so the page's `img-src 'self'` covers them.
 //
-// Every scene here is public archive imagery, credited. None is received by
-// Meridian's own stations yet (Stage 40), and the platform labels any scene
-// simulated, which the page badges (rule 5). A marker with no citation is
+// A scene is public archive imagery, credited, or one Meridian's own station
+// received, which states its reception (D-406, `imageryReception.ts`). The
+// platform labels any scene simulated, which the page badges (rule 5). A marker with no citation is
 // refused as it is decoded: a marker that cites nothing is not one the page
 // may show.
 
@@ -21,8 +21,9 @@ import {
   DecodeError,
   type Fields,
 } from "./decode";
+import { decodeReception, PLACEMENT_VERDICTS, type PlacementVerdict, type Reception } from "./imageryReception";
 
-export const SOURCE_CLASSES = ["high_resolution", "older_record", "daily_wide"] as const;
+export const SOURCE_CLASSES = ["high_resolution", "older_record", "daily_wide", "received"] as const;
 export type SourceClass = (typeof SOURCE_CLASSES)[number];
 
 /** What each class of archive is, in a reader's words. */
@@ -30,6 +31,7 @@ export const CLASS_LABEL: Record<SourceClass, string> = {
   high_resolution: "Sharpest recent view",
   older_record: "Longer Landsat record",
   daily_wide: "Daily wide view",
+  received: "Received by Meridian",
 };
 
 export interface ImageryScene {
@@ -50,6 +52,8 @@ export interface ImageryScene {
   display: string;
   sizeBytes: number;
   simulated: boolean;
+  /** A received scene's placement verdict, for its card; null for an archive's. */
+  placement: PlacementVerdict | null;
 }
 
 export type ImageryRead = { scenes: ImageryScene[] } | { notYetComputed: string };
@@ -107,6 +111,8 @@ export interface SceneManifest {
   caption: string;
   markers: SceneMarker[];
   files: SceneFile[];
+  /** A received scene's reception; null for an archive's (D-406). */
+  reception: Reception | null;
 }
 
 export interface SceneDetail {
@@ -158,6 +164,7 @@ function decodeScene(value: unknown, path: string): ImageryScene {
     display: asString(fields, "display", path),
     sizeBytes: asNumber(fields, "size_bytes", path),
     simulated: asBoolean(fields, "simulated", path),
+    placement: fields.placement == null ? null : asOneOf(fields, "placement", PLACEMENT_VERDICTS, path),
   };
 }
 
@@ -231,11 +238,12 @@ function decodeFile(value: unknown, path: string): SceneFile {
 
 function decodeManifest(value: unknown, path: string): SceneManifest {
   const fields = asObject(value, path);
+  const sourceClass = asOneOf(fields, "source_class", SOURCE_CLASSES, path);
   return {
     areaId: asNumber(fields, "area_id", path),
     areaLabel: asString(fields, "area_label", path),
     sourceId: asString(fields, "source_id", path),
-    sourceClass: asOneOf(fields, "source_class", SOURCE_CLASSES, path),
+    sourceClass,
     platform: asString(fields, "platform", path),
     instrument: asString(fields, "instrument", path),
     acquiredAt: asString(fields, "acquired_at", path),
@@ -253,6 +261,7 @@ function decodeManifest(value: unknown, path: string): SceneManifest {
       decodeMarker(one, index, `${path}.annotations[${String(index)}]`),
     ),
     files: list(fields, "files", path).map((one, index) => decodeFile(one, `${path}.files[${String(index)}]`)),
+    reception: decodeReception(fields, sourceClass === "received", path),
   };
 }
 
@@ -349,6 +358,7 @@ export function sourceLine(
   simulated: boolean,
 ): string {
   if (simulated) return SIMULATED_SOURCE;
+  if (sourceClass === "received") return `${platform} ${instrument}, received by Meridian`;
   return `${platform} ${instrument}, ${CLASS_LABEL[sourceClass].toLowerCase()}`;
 }
 

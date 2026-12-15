@@ -39,7 +39,7 @@ describe("the imagery listing", () => {
   });
 
   it("refuses a class it does not know rather than drawing it", () => {
-    expect(() => decodeImagery({ status: "computed", items: [sceneItem({ source_class: "received" })] })).toThrow(
+    expect(() => decodeImagery({ status: "computed", items: [sceneItem({ source_class: "infrared" })] })).toThrow(
       "source_class",
     );
   });

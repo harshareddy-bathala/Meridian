@@ -8,6 +8,7 @@ import {
   SIMULATED_KIND,
   sourceLine,
 } from "./imagery";
+import { RECEIVED_KIND } from "./imageryReception";
 import { fetchAreaScenes, fetchEveryScene, fetchImagery } from "./imageryFetch";
 import type { Route } from "./route";
 import { Viewer } from "./SceneViewer";
@@ -18,8 +19,8 @@ import { useNow } from "./useNow";
 import { usePolled } from "./usePolled";
 
 // Pictures of the published areas (D-377). Two kinds are kept apart and never
-// mixed: what Meridian's own stations received, of which there is none yet
-// (Stage 40), and public archive imagery, credited. Each scene is opened in a
+// mixed: what Meridian's own stations received (D-406), each saying how well it
+// is placed, and public archive imagery, credited. Each scene is opened in a
 // viewer: its own tiles under the dashboard's graticule, every marker as a
 // layer and in a table, each with the records it cites, and the files to keep.
 //
@@ -58,6 +59,11 @@ export function SceneCard({ scene, now }: { scene: ImageryScene; now: Date }) {
       <a href={`#/imagery/${encodeURIComponent(scene.hash)}`}>
         <img src={scene.display} alt={scene.caption} loading="lazy" width={300} />
       </a>
+      {scene.placement === "unverified" && (
+        <p className="placement-warning" role="note">
+          Placement unverified: its graticule and markers may be off by more than 10 km.
+        </p>
+      )}
       <h4>
         <a href={`#/imagery/${encodeURIComponent(scene.hash)}`}>{scene.areaLabel}</a>
         {scene.simulated && (
@@ -72,8 +78,17 @@ export function SceneCard({ scene, now }: { scene: ImageryScene; now: Date }) {
         <dd>{sourceLine(scene.platform, scene.instrument, scene.sourceClass, scene.simulated)}</dd>
         <dt>Taken</dt>
         <dd>{formatMinute(scene.acquiredAt)}</dd>
-        <dt>Cloud</dt>
-        <dd>{cloudLabel(scene.cloudFraction)}</dd>
+        {scene.placement === null ? (
+          <>
+            <dt>Cloud</dt>
+            <dd>{cloudLabel(scene.cloudFraction)}</dd>
+          </>
+        ) : (
+          <>
+            <dt>Placement</dt>
+            <dd>{scene.placement === "consistent" ? "consistent with the coastline map" : "unverified"}</dd>
+          </>
+        )}
         <dt>Published</dt>
         <dd>{formatAge(scene.publishedAt, now)}</dd>
       </dl>
@@ -84,14 +99,22 @@ export function SceneCard({ scene, now }: { scene: ImageryScene; now: Date }) {
 
 export function Gallery({ read, now }: { read: ImageryRead; now: Date }) {
   const scenes = "scenes" in read ? read.scenes : [];
-  const archive = scenes.filter((one) => !one.simulated);
+  const received = scenes.filter((one) => !one.simulated && one.sourceClass === "received");
+  const archive = scenes.filter((one) => !one.simulated && one.sourceClass !== "received");
   return (
     <>
       <h3>Received by Meridian</h3>
-      <p className="dim">
-        Meridian&apos;s own stations have received no image yet. Pictures they receive will be shown here, apart from
-        the archive&apos;s.
-      </p>
+      {received.length === 0 ? (
+        <p className="dim">
+          Meridian&apos;s own stations have received no image yet. Pictures they receive will be shown here, apart from
+          the archive&apos;s.
+        </p>
+      ) : (
+        <>
+          <p>{RECEIVED_KIND}</p>
+          <SceneGrid scenes={received} now={now} />
+        </>
+      )}
       <h3>Public archive imagery, credited</h3>
       <p>
         The clearest recent scene of each published area from three open archives: Sentinel-2 at 10 m, Landsat at 30 m,
@@ -117,9 +140,16 @@ export function AreaScenes({ read, now }: { read: ImageryRead; now: Date }) {
   if (read.scenes.length === 0) {
     return <p className="dim">No scene of this area is published yet.</p>;
   }
-  const archive = read.scenes.filter((one) => !one.simulated);
+  const received = read.scenes.filter((one) => !one.simulated && one.sourceClass === "received");
+  const archive = read.scenes.filter((one) => !one.simulated && one.sourceClass !== "received");
   return (
     <>
+      {received.length > 0 && (
+        <>
+          <p className="dim">Received by Meridian: the latest picture its stations received of this area.</p>
+          <SceneGrid scenes={received} now={now} />
+        </>
+      )}
       {archive.length > 0 && (
         <>
           <p className="dim">Public archive imagery, credited: the latest scene from each archive.</p>

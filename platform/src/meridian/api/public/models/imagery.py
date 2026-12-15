@@ -314,6 +314,10 @@ class ImageryScene(BaseModel):
     """True only for the demonstration's synthetic scene; an archive's scene is
     its archive's measurement (rule 5, D-378)."""
 
+    placement: Literal["consistent", "unverified"] | None = None
+    """A received scene's placement verdict, so a card can warn as prominently
+    as it shows the picture; null for an archive scene (D-406)."""
+
 
 class ImageryList(BaseModel):
     """One page of published scenes, newest acquisition first."""

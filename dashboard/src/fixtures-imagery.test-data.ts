@@ -19,6 +19,7 @@ export function sceneItem(overrides: Record<string, unknown> = {}): Record<strin
     display: `/imagery/${HASH}/display.png`,
     size_bytes: 2_400_000,
     simulated: false,
+    placement: null,
     ...overrides,
   };
 }
@@ -114,5 +115,72 @@ export function sceneBody(overrides: Record<string, unknown> = {}): Record<strin
       ],
     },
     ...overrides,
+  };
+}
+
+export const RECEIVED_HASH = "fedcba987654";
+
+export function reception(placement: Record<string, unknown> = {}, verdict?: unknown): Record<string, unknown> {
+  return {
+    station_id: "station-001",
+    observation_id: 812,
+    revision: 2,
+    verdict: verdict === undefined ? { probability_usable: 0.91, route: "full", method: "verdict-1" } : verdict,
+    placement: {
+      verdict: "consistent",
+      reason: "95% of coast offsets within 1.4 km of the map",
+      matched: 64,
+      unmatched: 9,
+      median_km: 0.6,
+      p95_km: 1.4,
+      strips_covered: 5,
+      decoder_p95_km: null,
+      line_times: "decoder",
+      element_set_epoch: "2026-11-15T18:00:00Z",
+      ...placement,
+    },
+  };
+}
+
+const RECEIVED_CAPTION = "Image of Bengaluru urban received by Meridian station station-001 from Meteor-M N2-4's MSU-MR.";
+
+export function receivedItem(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return sceneItem({
+    hash: RECEIVED_HASH,
+    source_class: "received",
+    source_id: "meridian_received",
+    platform: "Meteor-M N2-4",
+    instrument: "MSU-MR",
+    cloud_fraction: null,
+    caption: RECEIVED_CAPTION,
+    credit: "Received by Meridian from Meteor-M's open LRPT broadcast (2026)",
+    display: `/imagery/${RECEIVED_HASH}/display.png`,
+    placement: "consistent",
+    ...overrides,
+  });
+}
+
+export function receivedBody(received: Record<string, unknown> = reception()): Record<string, unknown> {
+  const archive = sceneBody();
+  return {
+    ...archive,
+    hash: RECEIVED_HASH,
+    base: `/imagery/${RECEIVED_HASH}/`,
+    manifest: {
+      ...(archive.manifest as Record<string, unknown>),
+      schema: "imagery-manifest-2",
+      source_id: "meridian_received",
+      source_class: "received",
+      platform: "Meteor-M N2-4",
+      instrument: "MSU-MR",
+      resolution_m: 1100,
+      cloud_fraction: null,
+      cloud_method: "a received picture has no cloud layer, and none is read from the picture",
+      caption: RECEIVED_CAPTION,
+      caption_template: "imagery-caption-received-1",
+      credit: "Received by Meridian from Meteor-M's open LRPT broadcast (2026)",
+      licence: "CC BY 4.0, as Meridian's evidence dataset (D-313)",
+      reception: received,
+    },
   };
 }
