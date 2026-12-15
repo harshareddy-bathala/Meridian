@@ -22,6 +22,8 @@ from meridian.api.dashboard import dashboard_directory, mount_dashboard
 from meridian.api.domain_collector import DomainCollector
 from meridian.api.errors import install_error_handlers, no_such_endpoint_response
 from meridian.api.msp import router as msp_router
+from meridian.api.owner.errors import install_owner_errors
+from meridian.api.owner.sessions import router as owner_router
 from meridian.api.public.surface import router as public_router
 from meridian.api.rate_limits import RateLimiter, RateLimitMiddleware
 from meridian.api.request_limits import RequestSizeLimitMiddleware
@@ -124,6 +126,9 @@ def create_app() -> FastAPI:
     # sub-application: inside a `Mount`, `request.app` is the sub-application, and
     # every route's connection and settings dependencies read `app.state` (D-084).
     app.include_router(public_router)
+    # The owner surface (D-382): its own errors, every answer no-store.
+    install_owner_errors(app)
+    app.include_router(owner_router)
 
     @app.get("/healthz")
     def healthz() -> JSONResponse:

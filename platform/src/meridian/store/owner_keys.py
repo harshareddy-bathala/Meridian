@@ -99,7 +99,8 @@ def revoke_owner_key(conn: Connection, key_id: int) -> bool:
         if revoked:
             cur.execute(
                 """
-                update owner_sessions set ended_at = now()
+                update owner_sessions
+                set ended_at = greatest(now(), created_at)
                 where owner_key_id = %s and ended_at is null
                 """,
                 (key_id,),
