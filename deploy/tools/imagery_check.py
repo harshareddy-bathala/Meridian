@@ -39,6 +39,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import urllib.parse
 import urllib.request
 from collections.abc import Iterator
 from pathlib import Path
@@ -84,10 +85,27 @@ class Verdict:
             print(f"  FAIL  {what}: {detail}", flush=True)
 
 
+def listed(base: str, pages: int = 25) -> list[dict[str, Any]]:
+    """Every published scene, following ``next_cursor`` as the changes page does."""
+    items: list[dict[str, Any]] = []
+    url: str | None = f"{base}/api/v1/imagery?limit=200"
+    for _ in range(pages):
+        if url is None:
+            return items
+        with urllib.request.urlopen(url, timeout=30) as answer:
+            page = json.load(answer)
+        items.extend(page.get("items", []))
+        cursor = page.get("next_cursor")
+        query = urllib.parse.urlencode({"limit": 200, "cursor": cursor})
+        url = f"{base}/api/v1/imagery?{query}" if cursor else None
+    if url is not None:
+        raise SystemExit(f"imagery_check: the listing runs past {pages} pages")
+    return items
+
+
 def fragments(base: str) -> Iterator[str]:
     """The gallery, each listed scene, each of their areas, and Live."""
-    with urllib.request.urlopen(f"{base}/api/v1/imagery", timeout=30) as answer:
-        items = json.load(answer)["items"]
+    items = listed(base)
     if not items:
         raise SystemExit(
             "imagery_check: /api/v1/imagery lists no scene; publish one first"
