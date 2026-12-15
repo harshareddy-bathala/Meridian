@@ -174,6 +174,7 @@ report.write_text(json.dumps({
     ]
     (tmp_path / "station.toml").write_text(
         f"[decoders.lrpt]\nargv = {json.dumps(command)}\n"
+        "[disk]\nbytes_per_second = 800\nreserve_bytes = 1\n"
         "[retention]\nproducts_max_bytes = 10\n"
     )
     live = tmp_path / "state" / "products"
@@ -182,7 +183,9 @@ report.write_text(json.dumps({
     held.write_bytes(b"live")
 
     assert replay.main(argv) == 0
-    (product,) = json.loads(capsys.readouterr().out)["products"]
+    result = json.loads(capsys.readouterr().out)
+    assert "products" in result, result
+    (product,) = result["products"]
     saved = tmp_path / "offline" / "products" / product["sha256"]
     assert saved.read_bytes() == b"simulated"
     assert list(live.iterdir()) == [held]

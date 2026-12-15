@@ -171,7 +171,9 @@ def _started(process: subprocess.Popen[bytes], tuning: Tuning, log: Path) -> int
     while time.monotonic() < deadline and process.poll() is None:
         size = tuning.recording_path.stat().st_size
         if size >= _SAMPLE_BYTES:
-            lines = log.read_bytes().splitlines()
+            # A split stderr write can end halfway through the right frequency.
+            # Only complete lines are evidence for or against the tune.
+            lines = log.read_bytes().rpartition(b"\n")[0].splitlines()
             if _contradicted(lines, wanted):
                 break
             if all(one in lines for one in wanted) and process.poll() is None:

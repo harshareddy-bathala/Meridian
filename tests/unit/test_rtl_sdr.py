@@ -184,9 +184,7 @@ def test_disk_guard_follows_actual_raw_byte_rate(tmp_path):
         load_station_config(path)
 
 
-def test_simulated_capture_through_installed_wrapper(tmp_path, monkeypatch):
-    """The example's supervisor, real wrapper and store with two fake programs."""
-    stand_in(tmp_path, monkeypatch, START + WRITE + WAIT)
+def stand_in_satdump(tmp_path, monkeypatch):
     program = tmp_path / "satdump"
     program.write_text(
         f"#!{sys.executable}\n"
@@ -203,11 +201,20 @@ assert sys.argv[6:] == ['--samplerate', '1024000', '--baseband_format', 'cu8']
     monkeypatch.setenv(
         "PATH", os.environ["PATH"] + os.pathsep + str(Path(sys.executable).parent)
     )
+
+
+def test_simulated_capture_through_installed_wrapper(tmp_path, monkeypatch):
+    """The example's supervisor, real wrapper and store with two fake programs."""
+    stand_in(tmp_path, monkeypatch, START + WRITE + WAIT)
+    stand_in_satdump(tmp_path, monkeypatch)
     example = (
         Path(__file__).resolve().parents[2] / "deploy/station/station.toml.example"
     )
+    installed = load_station_config(example)
     config = replace(
-        load_station_config(example), paths=StationPaths.under(tmp_path / "state")
+        installed,
+        paths=StationPaths.under(tmp_path / "state"),
+        disk=replace(installed.disk, free_bytes=lambda _: 4 * 1024**3),
     )
     executor = build_executor(
         config,
@@ -266,11 +273,18 @@ signal.pause()
 """
 
 
+@pytest.mark.parametrize("split_line", [False, True])
 def test_confirmations_that_follow_the_samples_are_waited_for(
-    tmp_path, monkeypatch, plan
+    tmp_path, monkeypatch, plan, split_line
 ):
     """A slow host may write samples before rtl_sdr's two lines reach the log."""
-    stand_in(tmp_path, monkeypatch, SLOW_CONFIRM)
+    body = SLOW_CONFIRM
+    if split_line:
+        body = body.replace(
+            "print('Tuned to 137900000 Hz.'",
+            "os.write(2, b'Tuned to 1379')\ntime.sleep(0.2)\nprint('00000 Hz.'",
+        )
+    stand_in(tmp_path, monkeypatch, body)
     receiver = RtlSdrReceiver(StationClocks())
 
     tuning = receiver.start(plan)
