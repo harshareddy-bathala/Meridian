@@ -272,3 +272,30 @@ def test_one_owner_cannot_withdraw_another_stations_window(
 
     assert refused.status_code == 404
     assert client.get(MAINTENANCE).json() == []
+
+
+def test_an_owner_downloads_their_receptions_marked_and_uncached(
+    client: TestClient, key: tuple[str, int], schedule_rows: Any
+) -> None:
+    from meridian.api.owner.receptions import COLUMNS, spreadsheet_safe
+
+    elements = schedule_rows.satellite()
+    aos = datetime(2026, 9, 14, 6, 10, 33, tzinfo=UTC)
+    schedule_rows.assignment(
+        "as_rx_1", schedule_rows.pass_(STATION_ID, aos, element_set_id=elements)
+    )
+    schedule_rows.observation("as_rx_1")
+    client.post(SESSION, json={"key": key[0]}, headers=HEADER)
+
+    answer = client.get("/owner/v1/station/receptions.csv")
+
+    assert answer.status_code == 200
+    assert answer.headers["content-type"].startswith("text/csv")
+    assert answer.headers["cache-control"] == "no-store"
+    assert "attachment" in answer.headers["content-disposition"]
+    header, row = answer.text.strip().split("\n")
+    assert header.split(",") == list(COLUMNS)
+    assert row.split(",")[1] == "as_rx_1"
+    assert row.split(",")[-1] in {"true", "false"}
+    assert spreadsheet_safe("=HYPERLINK(1)") == "'=HYPERLINK(1)"
+    assert spreadsheet_safe("lrpt") == "lrpt"
