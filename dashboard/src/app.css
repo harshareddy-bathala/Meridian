@@ -714,3 +714,10 @@ tr.selected {
 .downlink + .downlink::before {
   content: ", ";
 }
+
+/* An owner report, as sent: plain text, its own line breaks kept (D-383). */
+.report-body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+}

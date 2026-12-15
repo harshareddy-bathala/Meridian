@@ -14,6 +14,7 @@ import {
   type OwnerStation,
   type OwnerWindow,
 } from "./owner";
+import { OwnerRecords } from "./OwnerRecords";
 import { SimBadge } from "./SimBadge";
 import { TableScroll } from "./TableScroll";
 
@@ -273,6 +274,7 @@ function OwnerPanel({ fetcher, onSignedOut }: { fetcher: OwnerFetch; onSignedOut
           <Assignments assignments={loaded.assignments} />
           <h3>Maintenance</h3>
           <Maintenance fetcher={fetcher} windows={loaded.windows} changed={reload} />
+          <OwnerRecords fetcher={fetcher} />
         </>
       )}
     </>
