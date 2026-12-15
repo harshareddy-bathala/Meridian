@@ -165,3 +165,24 @@ def test_an_owner_reads_their_station_at_full_precision_and_only_theirs(
 
     client.post(SESSION, json={"key": key[0]}, headers=HEADER)
     assert client.get("/owner/v1/station").json()["station_id"] == STATION_ID
+
+
+def test_an_owner_sees_their_windows_to_the_second(
+    client: TestClient,
+    key: tuple[str, int],
+    schedule_rows: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = datetime(2026, 9, 14, 6, 0, tzinfo=UTC)
+    monkeypatch.setattr(platform_clock, "utc_now", lambda: now)
+    elements = schedule_rows.satellite()
+    soon = now + timedelta(minutes=10, seconds=33)
+    schedule_rows.assignment(
+        "as_own_1", schedule_rows.pass_(STATION_ID, soon, element_set_id=elements)
+    )
+    client.post(SESSION, json={"key": key[0]}, headers=HEADER)
+
+    (window,) = client.get("/owner/v1/station/assignments").json()
+
+    assert window["assignment_id"] == "as_own_1"
+    assert window["start_at"].startswith("2026-09-14T06:10:33")

@@ -11,10 +11,12 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Response
 
+from meridian.api import platform_clock
 from meridian.api.dependencies import get_connection
-from meridian.api.models.owner import OwnerHeartbeat, OwnerStation
+from meridian.api.models.owner import OwnerAssignment, OwnerHeartbeat, OwnerStation
 from meridian.api.owner.errors import NO_STORE, NOT_FOUND, OwnerError
 from meridian.api.owner.sessions import OWNER_PREFIX, current_session
+from meridian.store.assignment_log import find_assignments
 from meridian.store.heartbeats import find_heartbeats_before
 from meridian.store.owner_sessions import OwnerSession
 from meridian.store.station_directory import find_station
@@ -65,3 +67,46 @@ def own_station(
             else None
         ),
     )
+
+
+UPCOMING_LIMIT = 200
+"""More than a week of passes for a station with one antenna."""
+
+
+@router.get("/station/assignments")
+def own_assignments(
+    response: Response,
+    session: OwnerSession = Depends(current_session),
+    conn: Connection = Depends(get_connection, scope="function"),
+) -> list[OwnerAssignment]:
+    """Every decision whose window has not closed, soonest first, to the second.
+
+    The public schedule widens each window to whole minutes (D-093); an owner
+    planning around a pass needs the window the station was actually given.
+    """
+    decisions = find_assignments(
+        conn,
+        not_before=platform_clock.utc_now(),
+        station_id=session.station_id,
+        decision=None,
+        after_assignment_id=None,
+        limit=UPCOMING_LIMIT,
+    )
+    response.headers.update(NO_STORE)
+    return [
+        OwnerAssignment(
+            assignment_id=one.assignment_id,
+            satellite_id=one.satellite_id,
+            start_at=one.start_at,
+            end_at=one.end_at,
+            centre_freq_hz=one.centre_freq_hz,
+            mode=one.mode,
+            timing_uncertainty_s=one.timing_uncertainty_s,
+            predicted_yield=one.predicted_yield,
+            decision=one.decision,
+            reason=one.reason,
+            state=one.state,
+            simulated=one.simulated,
+        )
+        for one in decisions
+    ]

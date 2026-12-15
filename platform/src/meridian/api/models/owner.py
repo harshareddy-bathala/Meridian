@@ -6,7 +6,13 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict
 
-__all__ = ["OwnerHeartbeat", "OwnerStation", "SessionAnswer", "SignIn"]
+__all__ = [
+    "OwnerAssignment",
+    "OwnerHeartbeat",
+    "OwnerStation",
+    "SessionAnswer",
+    "SignIn",
+]
 
 
 class SignIn(BaseModel):
@@ -53,3 +59,20 @@ class OwnerStation(BaseModel):
     registered_at: datetime
     last_heartbeat_at: datetime | None
     latest_heartbeat: OwnerHeartbeat | None
+
+
+class OwnerAssignment(BaseModel):
+    """One scheduling decision for the owner's station, with its exact window."""
+
+    assignment_id: str
+    satellite_id: str
+    start_at: datetime
+    end_at: datetime
+    centre_freq_hz: int
+    mode: str
+    timing_uncertainty_s: float
+    predicted_yield: float | None
+    decision: str
+    reason: str
+    state: str
+    simulated: bool
