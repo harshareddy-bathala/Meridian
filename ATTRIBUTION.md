@@ -196,3 +196,13 @@ file exists to document.
                   4.0 permits it with credit, which the file's own Attribution
                   section gives, linking the original
 ```
+
+```
+2026-12-15  Receive-only RTL-SDR capture
+            Read: Debian rtl_sdr(1), https://manpages.debian.org/testing/rtl-sdr/rtl_sdr.1.en.html
+                  (rtl-sdr, GPL-2.0). Console output example in SDR Setup,
+                  https://gnss-learning.org/wp-content/uploads/2022/08/05_SDR_Setup.pdf
+                  (no separate licence identified).
+            Wrote: Meridian's receiver supervision, tuning checks and tests.
+            Copied: none
+```

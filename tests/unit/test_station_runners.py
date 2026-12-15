@@ -238,7 +238,7 @@ def test_a_station_whose_configuration_is_wrong_says_so(
     code = station.main(["--config", str(path)])
 
     assert code == station.EXIT_FAILED
-    assert "no physical receiver adapter ships yet" in capsys.readouterr().err
+    assert "receiver.kind must be one of" in capsys.readouterr().err
 
 
 def test_a_registered_station_ticks_and_survives_an_unreachable_platform(

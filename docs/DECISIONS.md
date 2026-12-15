@@ -7351,6 +7351,37 @@ The roadmap's last page is for someone who owns no station and is deciding wheth
 
 ---
 
+## D-395 — A physical receiver confirms tuning and sample flow before listening
+
+**2026-12-15 · proposed** · *Stage 40. Extends D-120, D-123, D-124 and D-127.*
+
+The station can select `receiver.kind = "rtl_sdr"`. The assignment sets the
+frequency. The default rate is 1,024,000 complex samples per second, with
+automatic gain and two unsigned bytes per sample. The disk guard uses the
+configured rate and refuses an explicit estimate below the resulting write rate.
+A replay file cannot be configured on this receiver.
+
+The program writes directly to a new recording in the capture folder.
+A successful launch alone would allow a heartbeat to claim listening while
+the program was still opening the device, or after a failed tune. For this
+receiver, allow a bounded startup check of up to three seconds on the loop.
+Both the rate and frequency must be confirmed on stderr and samples must
+arrive. A missing confirmation refuses the pass. The operator can check the
+log against the installed program before commissioning.
+
+Each poll checks the process and recording. An exit, lost file, shrinkage
+or three seconds without growth observed across polls ends listening.
+SIGINT requests a clean stop. The receiver and decoder share bounded group
+cleanup. A forced stop or an incomplete I/Q pair marks the capture interrupted.
+The sample count comes from whole pairs on disk. D-122 still derives timing
+and the outcome. Normal interpreter exit also stops an active receiver and
+leaves the manifest for D-123 recovery.
+
+Tests use simulated samples and a stand-in process. The physical receiver
+still needs a recorded commissioning run with the installed rtl_sdr build.
+
+---
+
 ## Open
 
 All four questions carried from `MSP-SPEC.md` §9 are now resolved.
@@ -7753,6 +7784,7 @@ All four questions carried from `MSP-SPEC.md` §9 are now resolved.
 | D-368 the success criteria, published from a sealed run | `platform/src/meridian/reports/criteria.py`; `platform/src/meridian/cli_report.py`; `platform/src/meridian/api/public/{reports,models/criteria}.py`; `platform/src/meridian/config.py`; `deploy/{docker-compose.yml,.env.example}`; `dashboard/src/{Criteria,criteria,Reports}.ts(x)`; `dashboard/src/app.css`; `deploy/front/snapshot-routes.txt`; `docs/{THREAT-MODEL,OPERATIONS}.md`; `tests/unit/{test_report_criteria,test_public_privacy}.py`; `tests/integration/test_public_reports_endpoint.py` |
 | D-369 the data page and the public cut of an evidence package | `platform/src/meridian/public_precision.py`; `platform/src/meridian/datasets/{evidence_config,evidence_public,evidence_dataset,evidence_datasheet,evidence_index}.py`; `platform/src/meridian/cli_dataset.py`; `platform/src/meridian/api/public/{datasets,models/datasets,window_privacy,surface}.py`; `platform/src/meridian/config.py`; `deploy/{docker-compose.yml,.env.example,Dockerfile}`; `.dockerignore`; `deploy/front/{nginx.conf,snapshot-routes.txt}`; `deploy/tools/front_warm.py`; `dashboard/src/{Data,datasets,apiReference,credits,InlineParts,ReleaseNotes,releaseNotes,route,Nav,App}.ts(x)`; `dashboard/src/app.css`; `analysis/configs/dataset.toml.example`; `docs/{THREAT-MODEL,OPERATIONS}.md`; `tests/unit/{test_evidence_publish,test_evidence_config,test_public_privacy,test_front_warm,test_front_config}.py`; `tests/integration/test_public_datasets_endpoint.py` |
 | D-370 the station planner, and the batched coarse scan | `platform/src/meridian/api/public/{plan,plan_search,plan_model,models/plan,models/plan_model,surface}.py`; `platform/src/meridian/orbit/{pass_search,skyfield_service,range_rate}.py`; `platform/src/meridian/prediction/planner_file.py`; `platform/src/meridian/cli_model.py`; `platform/src/meridian/config.py`; `platform/src/meridian/api/rate_limits.py`; `platform/src/meridian/log_redaction.py`; `deploy/front/nginx.conf`; `deploy/{docker-compose.yml,.env.example}`; `dashboard/src/{Plan,plan,route,Nav,App,WaysIn}.ts(x)`; `dashboard/src/app.css`; `docs/{THREAT-MODEL,OPERATIONS}.md`; `tests/unit/{test_station_plan,test_pass_search,test_pass_windows_reference,test_public_privacy,test_front_config,test_log_redaction}.py`; `tests/integration/test_public_plan_endpoint.py`; `dashboard/src/plan.test.ts` |
+| D-395 physical RTL-SDR capture | `client/src/meridian_client/reception/{rtl_sdr,process_group,subprocess_decoder}.py`, `station_config.py`, `station_wiring.py`, `tests/unit/test_rtl_sdr.py` |
 
 **On the joint review.** `MSP-SPEC.md` required a joint review by all three team members before Phase 1 implementation began. That review did not take place as a meeting. D-012 through D-022 were written instead: every gap the review would have been convened to find is recorded above with its reasoning and its rejected alternative, and the specification is frozen at 0.1 by that written record.
 
