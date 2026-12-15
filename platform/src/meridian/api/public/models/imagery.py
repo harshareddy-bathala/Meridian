@@ -37,6 +37,11 @@ from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from meridian.api.public.models.imagery_reception import (
+    RECEIVED_TEMPLATES,
+    SceneReception,
+)
+
 __all__ = [
     "MANIFEST_SCHEMA",
     "RECEIVED_MANIFEST_SCHEMA",
@@ -60,6 +65,7 @@ RECEIVED_MANIFEST_SCHEMA = "imagery-manifest-2"
 """A received scene's manifest: version 1 and its reception (D-406)."""
 RECEIVED_SOURCE_ID = "meridian_received"
 RECEIVED_INPUTS = frozenset({"product", "element_set", "observation", "coastline"})
+RECEIVED_ONCE = RECEIVED_INPUTS | {"template", "areas_summary"}
 REQUIRED_FILES = ("scene.tif", "scene.png", "scene.pgw", "display.png")
 """The four files every scene publishes beside its tiles."""
 
@@ -172,54 +178,6 @@ class SceneInput(_Strict):
     sha256: str = Field(pattern=_SHA256)
 
 
-class ReceptionVerdict(_Strict):
-    """The reception verdict as stored for the observation's revision (D-260)."""
-
-    probability_usable: float = Field(ge=0.0, le=1.0)
-    route: Literal["full", "snr", "outcome"]
-    method: str = Field(min_length=1, max_length=60)
-
-
-class ScenePlacement(_Strict):
-    """How a received picture was placed, and what the coastline check found.
-
-    ``consistent`` or ``unverified``, never a claim of measured accuracy; the
-    decoder's own placement is ``decoder_p95_km``, null until exported (D-394).
-    """
-
-    verdict: Literal["consistent", "unverified"]
-    reason: str = Field(min_length=1, max_length=200)
-    matched: int = Field(ge=0)
-    unmatched: int = Field(ge=0)
-    median_km: float | None = Field(ge=0.0)
-    p95_km: float | None = Field(ge=0.0)
-    strips_covered: int = Field(ge=0)
-    decoder_p95_km: float | None = Field(ge=0.0)
-    line_times: Literal["decoder"]
-    element_set_epoch: datetime
-
-    @model_validator(mode="after")
-    def _measured(self) -> Self:
-        if (self.median_km is None) != (self.p95_km is None):
-            raise ValueError("median_km and p95_km are both measured or both null")
-        if self.verdict == "consistent" and (self.p95_km is None or self.matched < 1):
-            raise ValueError("a consistent placement states what it measured")
-        return self
-
-
-class SceneReception(_Strict):
-    """The reception a received scene came from (D-406)."""
-
-    station_id: str = Field(min_length=1, max_length=60)
-    assignment_id: str = Field(min_length=1, max_length=200)
-    """The pass the station was given, the same for every revision of it."""
-    observation_id: str = Field(pattern=r"^ob_[0-9a-f]{12}$")
-    """This revision's public id, as ``/api/v1/observations`` lists it (D-027)."""
-    revision: int = Field(ge=1)
-    verdict: ReceptionVerdict | None
-    placement: ScenePlacement
-
-
 class SceneFile(_Strict):
     """One file in the scene's directory, with what it must hash to."""
 
@@ -313,9 +271,17 @@ class SceneManifest(_Strict):
             raise ValueError(f"a received scene's source is {RECEIVED_SOURCE_ID}")
         if self.cloud_fraction is not None:
             raise ValueError("a received scene has no cloud fraction")
-        missing = RECEIVED_INPUTS - {one.kind for one in self.inputs}
+        kinds: list[str] = [one.kind for one in self.inputs]
+        missing = RECEIVED_INPUTS - set(kinds)
         if missing:
             raise ValueError(f"a received scene is pinned to {sorted(missing)} too")
+        twice = sorted(kind for kind in RECEIVED_ONCE if kinds.count(kind) != 1)
+        if twice:
+            raise ValueError(f"a received scene cites {twice} exactly once each")
+        (template,) = (one for one in self.inputs if one.kind == "template")
+        pinned = RECEIVED_TEMPLATES.get(self.caption_template)
+        if (template.ref, template.sha256) != (self.caption_template, pinned):
+            raise ValueError("a received scene cites its own caption template")
 
     def file(self, path: str) -> SceneFile | None:
         """The listed file at ``path``, or ``None``."""

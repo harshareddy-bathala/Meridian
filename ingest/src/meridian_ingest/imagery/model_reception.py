@@ -17,6 +17,7 @@ Reference: docs/DECISIONS.md D-260, D-394, D-406.
 
 from __future__ import annotations
 
+import hashlib
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -48,8 +49,20 @@ LINE_TIME_SOURCES: tuple[LineTimeSource, ...] = ("decoder",)
 from the pass window and the line count is not a line time (D-394)."""
 
 _FRACTION_MAX = 1.0
+CONSISTENT_MIN_MATCHES = 20
+"""Fewer matched coast crossings than this cannot vouch for a placement."""
+CONSISTENT_MIN_STRIPS = 3
+"""Matches must fall in at least this many of the swath's five strips."""
+CONSISTENT_MAX_P95_KM = 10.0
+"""Provisional: above this at the 95th percentile, placement is unverified."""
 OBSERVATION_ID = re.compile(r"ob_[0-9a-f]{12}")
 """The public observation id, derived from the assignment and revision (D-027)."""
+
+
+def derived_observation_id(assignment_id: str, revision: int) -> str:
+    """The id migration 0005's ``observation_id()`` gives this revision."""
+    digest = hashlib.sha256(f"{assignment_id}:{revision}".encode()).hexdigest()
+    return f"ob_{digest[:12]}"
 
 
 @dataclass(frozen=True)
@@ -123,8 +136,10 @@ class Placement:
                 raise check.fail(f"{name} must not be negative")
         if (self.p95_km is None) != (self.median_km is None):
             raise check.fail("median_km and p95_km are both measured or both null")
-        if self.verdict == "consistent" and (self.p95_km is None or self.matched < 1):
-            raise check.fail("a consistent placement states what it measured")
+        if self.verdict == "consistent" and not _vouches(self):
+            raise check.fail(
+                "a consistent placement states what it measured, and it is enough"
+            )
         if self.line_times not in LINE_TIME_SOURCES:
             raise _not_one_of(self.line_times, LINE_TIME_SOURCES, "line_times")
         check.instant(self.element_set_epoch, "element_set_epoch")
@@ -211,6 +226,10 @@ class Reception:
         ):
             raise check.fail("observation_id must be ob_ and twelve hex digits")
         check.integer(self.revision, "revision", minimum=1)
+        if self.observation_id != derived_observation_id(
+            self.assignment_id, self.revision
+        ):
+            raise check.fail("observation_id is not this assignment's revision")
         if self.verdict is not None and not isinstance(self.verdict, ReceptionVerdict):
             raise check.fail("verdict must be a ReceptionVerdict record or null")
         if not isinstance(self.placement, Placement):
@@ -240,6 +259,16 @@ class Reception:
             verdict=None if verdict is None else ReceptionVerdict.from_json(verdict),
             placement=Placement.from_json(fields["placement"]),
         )
+
+
+def _vouches(placement: Placement) -> bool:
+    """Whether the evidence meets the coastline check's own bar for consistent."""
+    return (
+        placement.p95_km is not None
+        and placement.p95_km <= CONSISTENT_MAX_P95_KM
+        and placement.matched >= CONSISTENT_MIN_MATCHES
+        and placement.strips_covered >= CONSISTENT_MIN_STRIPS
+    )
 
 
 def _optional(fields: Mapping[str, object], name: str) -> float | None:

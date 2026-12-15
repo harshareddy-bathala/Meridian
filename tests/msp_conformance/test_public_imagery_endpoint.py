@@ -522,10 +522,13 @@ def test_an_entry_that_disagrees_with_its_manifest_about_simulation_is_refused(
     assert client.get("/api/v1/imagery").status_code == 500
 
 
+RECEIVED_TEMPLATE_SHA256 = (
+    "a5161db6d79f288ef1ace2acf15db2a267e7eda212d82d5e2efd3bb377e253c4"
+)
 RECEPTION = {
     "station_id": "station-001",
-    "assignment_id": "as_812",
-    "observation_id": "ob_1f5f7471983d",
+    "assignment_id": "as_5f0e2c9a1b7d",
+    "observation_id": "ob_ab1cd7f8c910",
     "revision": 1,
     "verdict": {"probability_usable": 0.91, "route": "full", "method": "verdict-1"},
     "placement": {
@@ -553,9 +556,23 @@ def received(published: Published) -> str:
             "instrument": "MSU-MR",
             "cloud_fraction": None,
             "reception": RECEPTION,
+            "caption_template": "imagery-caption-received-1",
             "inputs": [
-                {"kind": kind, "ref": f"ref/{kind}", "sha256": "e" * 64}
-                for kind in ("product", "element_set", "observation", "coastline")
+                *(
+                    {"kind": kind, "ref": f"ref/{kind}", "sha256": "e" * 64}
+                    for kind in (
+                        "product",
+                        "element_set",
+                        "observation",
+                        "coastline",
+                        "areas_summary",
+                    )
+                ),
+                {
+                    "kind": "template",
+                    "ref": "imagery-caption-received-1",
+                    "sha256": RECEIVED_TEMPLATE_SHA256,
+                },
             ],
         },
     )

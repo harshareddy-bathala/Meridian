@@ -25,6 +25,7 @@ from datetime import UTC, datetime
 
 from meridian_ingest.imagery.caption import CaptionFacts, marked
 from meridian_ingest.imagery.model import Bounds, Placement, ReceptionVerdict
+from meridian_ingest.imagery.model_checks import RECEIVED_TEMPLATES
 
 __all__ = [
     "RECEIVED_CAPTION_TEMPLATE",
@@ -34,9 +35,7 @@ __all__ = [
 ]
 
 RECEIVED_CAPTION_TEMPLATE = "imagery-caption-received-1"
-RECEIVED_TEMPLATE_SHA256 = (
-    "a5161db6d79f288ef1ace2acf15db2a267e7eda212d82d5e2efd3bb377e253c4"
-)
+RECEIVED_TEMPLATE_SHA256 = RECEIVED_TEMPLATES[RECEIVED_CAPTION_TEMPLATE]
 """The template's fingerprint: the digest of its caption of the reference facts
 ``tests/unit/test_imagery_received.py`` pins (D-375)."""
 

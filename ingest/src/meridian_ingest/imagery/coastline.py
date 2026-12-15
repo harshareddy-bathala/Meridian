@@ -37,6 +37,12 @@ from numpy.typing import NDArray
 from rasterio.features import rasterize
 from rasterio.transform import from_origin
 
+from meridian_ingest.imagery.model_reception import (
+    CONSISTENT_MAX_P95_KM,
+    CONSISTENT_MIN_MATCHES,
+    CONSISTENT_MIN_STRIPS,
+)
+
 __all__ = [
     "MIN_MATCHES",
     "SWATH_BINS",
@@ -45,15 +51,16 @@ __all__ = [
     "check_coastline",
 ]
 
-WARN_P95_KM = 10.0
+WARN_P95_KM = CONSISTENT_MAX_P95_KM
 """Provisional: above this at the 95th percentile, placement is unverified."""
 
-MIN_MATCHES = 20
+MIN_MATCHES = CONSISTENT_MIN_MATCHES
 """Fewer matched crossings than this cannot vouch for a placement."""
 
 SWATH_BINS = 5
-MIN_BINS = 3
-"""Matches must fall in at least this many of the swath's five strips."""
+MIN_BINS = CONSISTENT_MIN_STRIPS
+"""Matches must fall in at least this many of the swath's five strips. The
+three bars are the manifest's too, so no reader accepts what this refuses."""
 
 REACH_KM = 30.0
 """How far from a predicted crossing an observed edge is looked for."""

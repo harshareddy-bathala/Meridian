@@ -42,6 +42,7 @@ from meridian_ingest.imagery.model import (
     RECEIVED_MANIFEST_SCHEMA,
     ImageryManifest,
     Input,
+    MalformedImageryError,
     Placement,
     Reception,
 )
@@ -113,9 +114,12 @@ class ReceivedPass:
             raise ValueError("acquired_at must carry a time zone")
         # Captions, credit years and manifests all say UTC: make it so here.
         object.__setattr__(self, "acquired_at", self.acquired_at.astimezone(UTC))
-        missing = PASS_INPUTS - {one.kind for one in self.inputs}
+        kinds = [one.kind for one in self.inputs]
+        missing = PASS_INPUTS - set(kinds)
         if missing:
             raise ValueError(f"a pass names its {sorted(missing)} among its inputs")
+        if sorted(kinds) != sorted(PASS_INPUTS):
+            raise ValueError(f"a pass names each of {sorted(PASS_INPUTS)} once")
 
 
 def placement_of(
@@ -163,6 +167,9 @@ def build_received_scene(  # noqa: PLR0913 — the pass, the area, and its marke
     Raises:
         FileExistsError: ``directory`` is already there.
     """
+    if area not in published.areas:
+        message = f"area {area.area_id} is not an area the summary publishes as given"
+        raise MalformedImageryError(message)
     placed = warp_swath(passed.channel, passed.lat_deg, passed.lon_deg, box=area.bounds)
     if placed.covered_share < MIN_COVERED:
         return None

@@ -7,7 +7,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  HASH,
   imageryBody,
+  RECEIVED_HASH,
   reception,
   receivedBody,
   receivedItem,
@@ -66,7 +68,7 @@ describe("a received scene opened", () => {
   it("says who received it and how well it is placed, beside the picture's facts", () => {
     const markup = renderToStaticMarkup(<SceneFacts scene={scene(receivedBody())} tiles="loaded" />);
     expect(markup).toContain('href="#/stations/station-001"');
-    expect(markup).toContain("ob_4cd61f01748f, revision 2 of assignment as_812");
+    expect(markup).toContain("ob_17e3898144b9, revision 2 of assignment as_5f0e2c9a1b7d");
     expect(markup).toContain("91% chance usable, from its full model (verdict-1)");
     expect(markup).toContain("median 0.6 km, 95% within 1.4 km");
     expect(markup).toContain("not compared, as none was exported");
@@ -156,5 +158,14 @@ describe("a received scene's schema and listing", () => {
     }, new AbortController().signal);
     expect(asked).toEqual(["/api/v1/imagery", "/api/v1/imagery?source_class=received"]);
     expect("scenes" in read && read.scenes.map((one) => one.sourceClass)).toEqual(["high_resolution", "received"]);
+  });
+
+  it("takes received scenes from their own page alone, so a replaced one never shows beside its replacement", async () => {
+    const obsolete = receivedItem({ hash: "aaaaaaaaaaaa" });
+    const read = await fetchImagery((url: string) => {
+      const items = url.includes("received") ? [receivedItem()] : [sceneItem(), obsolete];
+      return Promise.resolve(new Response(JSON.stringify({ ...imageryBody, items })));
+    }, new AbortController().signal);
+    expect("scenes" in read && read.scenes.map((one) => one.hash)).toEqual([HASH, RECEIVED_HASH]);
   });
 });

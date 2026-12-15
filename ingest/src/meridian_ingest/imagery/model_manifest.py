@@ -155,9 +155,17 @@ class ImageryManifest:
             raise check.fail(f"a received scene's source is {check.RECEIVED_SOURCE_ID}")
         if self.cloud_fraction is not None:
             raise check.fail("a received scene has no cloud fraction")
-        missing = check.RECEIVED_INPUTS - {one.kind for one in self.inputs}
+        kinds: list[str] = [one.kind for one in self.inputs]
+        missing = check.RECEIVED_INPUTS - set(kinds)
         if missing:
             raise check.fail(f"a received scene is pinned to {sorted(missing)} too")
+        twice = sorted(k for k in check.RECEIVED_ONCE if kinds.count(k) != 1)
+        if twice:
+            raise check.fail(f"a received scene cites {twice} exactly once each")
+        (template,) = (one for one in self.inputs if one.kind == "template")
+        pinned = check.RECEIVED_TEMPLATES.get(self.caption_template)
+        if (template.ref, template.sha256) != (self.caption_template, pinned):
+            raise check.fail("a received scene cites its own caption template")
 
     def _check_geometry(self) -> None:
         if not isinstance(self.bounds, Bounds):

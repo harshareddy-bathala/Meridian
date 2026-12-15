@@ -49,6 +49,17 @@ received scene's manifest carries its reception, and only it does (D-406)."""
 
 RECEIVED: SourceClass = "received"
 RECEIVED_SOURCE_ID = "meridian_received"
+RECEIVED_TEMPLATES = {
+    "imagery-caption-received-1": (
+        "a5161db6d79f288ef1ace2acf15db2a267e7eda212d82d5e2efd3bb377e253c4"
+    ),
+}
+"""Each received caption template's fingerprint (D-375): a received scene's
+template input must name one of these by its own digest."""
+RECEIVED_ONCE = frozenset(
+    {"product", "element_set", "observation", "coastline", "template", "areas_summary"}
+)
+"""What a received manifest cites exactly once."""
 RECEIVED_INPUTS = frozenset({"product", "element_set", "observation", "coastline"})
 """What every received scene is pinned to: the decoded product, the orbit it was
 placed with, the observation record and the coastline map it was checked on."""

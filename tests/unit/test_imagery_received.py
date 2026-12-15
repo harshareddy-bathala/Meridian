@@ -101,7 +101,7 @@ IMAGE = np.clip(
 INSIDE = Bounds(LON_C - 0.6, LAT_C - 0.3, LON_C + 0.6, LAT_C + 0.3)
 
 
-OB_1, OB_2 = "ob_1f5f7471983d", "ob_4cd61f01748f"
+OB_1, OB_2 = "ob_ab1cd7f8c910", "ob_17e3898144b9"
 """Two revisions' public ids, as migration 0005 derives them (D-027)."""
 
 
@@ -111,7 +111,7 @@ def a_pass(late_s: float = 0.0, **changes: object) -> ReceivedPass:
     check = check_coastline(IMAGE, lat, lon, LAND)
     reception = Reception(
         station_id="station-001",
-        assignment_id="as_812",
+        assignment_id="as_5f0e2c9a1b7d",
         observation_id=OB_1,
         revision=1,
         verdict=ReceptionVerdict(0.91, "full", "verdict-1"),
@@ -292,7 +292,10 @@ def test_two_stations_passes_in_the_same_second_stay_two_pictures(
     other = publish(
         tmp_path,
         with_reception(
-            PASS, station_id="station-002", assignment_id="as_813", observation_id=OB_2
+            PASS,
+            station_id="station-002",
+            assignment_id="as_93c4d1e0a2f6",
+            observation_id="ob_c9af5b1250c9",
         ),
     )
 
@@ -340,6 +343,19 @@ def test_a_new_coastline_map_behind_the_same_picture_is_a_new_scene(
     assert second.hash != first.hash
 
 
+def _edited(inputs: tuple[Input, ...], how: str) -> tuple[Input, ...]:
+    """The inputs with one dropped, doubled, or a template's digest changed."""
+    verb, _, kind = how.partition(":")
+    if verb == "drop":
+        return tuple(one for one in inputs if one.kind != kind)
+    if verb == "twice":
+        return (*inputs, *(one for one in inputs if one.kind == kind))
+    return tuple(
+        Input(one.kind, one.ref, kind) if one.kind == "template" else one
+        for one in inputs
+    )
+
+
 @pytest.mark.parametrize(
     ("change", "said"),
     [
@@ -347,13 +363,19 @@ def test_a_new_coastline_map_behind_the_same_picture_is_a_new_scene(
         ({"source_id": "sentinel2_l2a_earth_search"}, "source is meridian_received"),
         ({"cloud_fraction": 0.1}, "no cloud fraction"),
         ({"inputs": (Input("template", "t", "ab" * 32),)}, "pinned to"),
+        ("drop:template", "exactly once"),
+        ("drop:areas_summary", "exactly once"),
+        ("twice:product", "exactly once"),
+        ("template:" + "ab" * 32, "its own caption template"),
     ],
 )
 def test_a_received_manifest_is_measured_ours_and_pinned_on_both_sides(
-    tmp_path: Path, change: dict[str, object], said: str
+    tmp_path: Path, change: dict[str, object] | str, said: str
 ) -> None:
     manifest = build(tmp_path, PASS)
     assert manifest is not None
+    if isinstance(change, str):
+        change = {"inputs": _edited(manifest.inputs, change)}
     with pytest.raises(MalformedImageryError, match=said):
         dataclasses.replace(manifest, **change)  # type: ignore[arg-type]
     body = json.loads(canonical_bytes(manifest.to_json())) | {
@@ -362,6 +384,44 @@ def test_a_received_manifest_is_measured_ours_and_pinned_on_both_sides(
     }
     with pytest.raises(ValueError, match=said):
         api.SceneManifest.model_validate_json(json.dumps(body))
+
+
+def test_the_area_and_summary_are_the_ones_the_scene_cites(tmp_path: Path) -> None:
+    """A wider box under the same id, or a summary swapped after it was read,
+    would put markers from one file under another's digest (Codex, S-7)."""
+    summary = summary_for(tmp_path, INSIDE)
+    published = read_published_areas(summary)
+    (area,) = published.areas
+    wider = dataclasses.replace(area, bounds=Bounds(-180.0, -80.0, 180.0, 80.0))
+    with pytest.raises(MalformedImageryError, match="not an area the summary"):
+        build_received_scene(
+            RawStore(tmp_path / "raw"),
+            PASS,
+            tmp_path / "a",
+            area=wider,
+            published=published,
+            summary_path=summary,
+        )
+    summary.write_text(summary.read_text() + " ", encoding="utf-8")
+    with pytest.raises(MalformedImageryError, match="changed after its areas"):
+        build_received_scene(
+            RawStore(tmp_path / "raw"),
+            PASS,
+            tmp_path / "b",
+            area=area,
+            published=published,
+            summary_path=summary,
+        )
+    assert not (tmp_path / "a").exists() and not (tmp_path / "b").exists()
+
+
+def test_an_observation_id_must_be_its_assignment_s_revision() -> None:
+    """Migration 0005 derives the id; a pair that does not agree is refused."""
+    with pytest.raises(MalformedImageryError, match="assignment's revision"):
+        dataclasses.replace(PASS.reception, revision=2)
+    body = PASS.reception.to_json() | {"revision": 2}
+    with pytest.raises(ValueError, match="assignment's revision"):
+        api.SceneReception.model_validate_json(json.dumps(body))
 
 
 def test_verify_says_it_has_not_rebuilt_a_received_scene(tmp_path: Path) -> None:

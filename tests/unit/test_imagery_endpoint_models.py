@@ -18,7 +18,8 @@ from datetime import UTC, datetime
 import pytest
 
 from meridian.api.public.models import imagery as api
-from meridian_ingest.imagery import model_checks
+from meridian.api.public.models import imagery_reception as reception_api
+from meridian_ingest.imagery import model_checks, model_reception
 from meridian_ingest.imagery.model import (
     MANIFEST_SCHEMA,
     RECEIVED_MANIFEST_SCHEMA,
@@ -113,6 +114,8 @@ def test_both_sides_name_files_classes_and_inputs_by_the_same_rules() -> None:
 
 
 EPOCH = datetime(2026, 12, 14, 9, 0, tzinfo=UTC)
+RECEIVED_TEMPLATE = "imagery-caption-received-1"
+RECEIVED_TEMPLATES = model_checks.RECEIVED_TEMPLATES
 
 
 def a_placement(**changes: object) -> Placement:
@@ -134,8 +137,8 @@ def a_placement(**changes: object) -> Placement:
 def a_reception(**changes: object) -> Reception:
     fields: dict[str, object] = {
         "station_id": "station-001",
-        "assignment_id": "as_812",
-        "observation_id": "ob_1f5f7471983d",
+        "assignment_id": "as_5f0e2c9a1b7d",
+        "observation_id": "ob_ab1cd7f8c910",
         "revision": 1,
         "verdict": ReceptionVerdict(0.91, "full", "verdict-1"),
         "placement": a_placement(),
@@ -149,6 +152,11 @@ def a_received_manifest(**changes: object) -> ImageryManifest:
         "source_class": "received",
         "reception": a_reception(),
         "schema": RECEIVED_MANIFEST_SCHEMA,
+        "caption_template": RECEIVED_TEMPLATE,
+        "inputs": (
+            *(one for one in a_manifest().inputs if one.kind != "template"),
+            Input("template", RECEIVED_TEMPLATE, RECEIVED_TEMPLATES[RECEIVED_TEMPLATE]),
+        ),
     }
     return dataclasses.replace(a_manifest(), **(fields | changes))
 
@@ -243,9 +251,9 @@ def test_the_api_reads_reception_by_the_store_s_own_ids_and_refuses_numbers() ->
     read = api.SceneManifest.model_validate_json(body)
 
     assert read.reception is not None
-    assert read.reception.observation_id == "ob_1f5f7471983d"
-    assert read.reception.assignment_id == "as_812"
-    numbered = body.replace('"ob_1f5f7471983d"', "812")
+    assert read.reception.observation_id == "ob_ab1cd7f8c910"
+    assert read.reception.assignment_id == "as_5f0e2c9a1b7d"
+    numbered = body.replace('"ob_ab1cd7f8c910"', "812")
     with pytest.raises(ValueError, match="observation_id"):
         api.SceneManifest.model_validate_json(numbered)
 
@@ -262,3 +270,38 @@ def test_the_api_refuses_what_the_publisher_refuses() -> None:
     placement |= {"matched": 0, "median_km": None, "p95_km": None}
     with pytest.raises(ValueError, match="states what it measured"):
         api.SceneManifest.model_validate_json(canonical_bytes(unmatched))
+
+
+@pytest.mark.parametrize(
+    "weak",
+    [
+        {"matched": 19},
+        {"strips_covered": 2},
+        {"p95_km": 30.0, "median_km": 12.0},
+    ],
+)
+def test_neither_reader_accepts_a_consistent_placement_the_check_would_not_make(
+    weak: dict[str, object],
+) -> None:
+    """One match in one strip at 30 km is unverified by the check's own bar."""
+    with pytest.raises(MalformedImageryError, match="states what it measured"):
+        a_placement(**weak)
+    written = a_received_manifest().to_json()
+    written["reception"]["placement"] |= weak  # type: ignore[index]
+    with pytest.raises(ValueError, match="states what it measured"):
+        api.SceneManifest.model_validate_json(canonical_bytes(written))
+
+
+def test_both_sides_hold_received_scenes_to_the_same_bar_and_templates() -> None:
+    assert (
+        reception_api.CONSISTENT_MIN_MATCHES,
+        reception_api.CONSISTENT_MIN_STRIPS,
+        reception_api.CONSISTENT_MAX_P95_KM,
+    ) == (
+        model_reception.CONSISTENT_MIN_MATCHES,
+        model_reception.CONSISTENT_MIN_STRIPS,
+        model_reception.CONSISTENT_MAX_P95_KM,
+    )
+    assert reception_api.RECEIVED_TEMPLATES == model_checks.RECEIVED_TEMPLATES
+    assert api.RECEIVED_ONCE == model_checks.RECEIVED_ONCE
+    assert api.RECEIVED_SOURCE_ID == model_checks.RECEIVED_SOURCE_ID
