@@ -103,7 +103,10 @@ def reinstate_named(
     """``revoked -> held`` for revoked assignments the station still holds.
 
     Offline or declined alike: a station naming an assignment will execute
-    it, whatever it did before. Only while the window has not closed, and
+    it, whatever it did before. Never one its owner's maintenance window took
+    back (D-385): the owner said the station would be away, and withdrawing the
+    window gives the pass back through the scheduler, not through the station.
+    Only while the window has not closed, and
     only where nothing newer claims it — no later decision about the pass,
     and no live assignment of the station whose window overlaps this one's.
     Either would mean the window has been given away, and the newer decision
@@ -120,6 +123,7 @@ def reinstate_named(
                 set state = 'held', revoked_reason = null, revoked_at = null
                 where a.station_id = %s
                   and a.state = 'revoked'
+                  and a.revoked_reason <> 'maintenance'
                   and a.end_at > %s
                   and a.assignment_id = any(%s)
                   and not exists (

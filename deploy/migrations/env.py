@@ -19,7 +19,10 @@ from meridian.config_checks import DATABASE_PASSWORD
 config = context.config
 
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    # Keep the application's own loggers: by default fileConfig disables every
+    # logger already created, which silences the platform's warnings for the rest
+    # of any process that ran a migration in-process, a test session included.
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 
 def _database_url() -> str:

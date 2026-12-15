@@ -31,7 +31,7 @@ pytestmark = pytest.mark.integration
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 ALEMBIC_INI = REPO_ROOT / "deploy" / "alembic.ini"
-HEAD_REVISION = "0032"
+HEAD_REVISION = "0033"
 """The newest revision, written out rather than read from the script directory.
 
 Deriving it would make these tests assert that alembic agrees with itself. Pinned,
@@ -578,3 +578,17 @@ def test_0026_leaves_every_existing_downlink_s_interval_unknown(
         assert held == [(None,)]
         with pytest.raises(psycopg.errors.CheckViolation):
             conn.execute("update satellite_transmitters set frame_interval_s = -1")
+
+
+def test_a_migration_leaves_the_platforms_loggers_enabled(
+    scratch_database: str, monkeypatch
+) -> None:
+    """``fileConfig`` would disable them, and every warning after it would vanish."""
+    import logging
+
+    warned = logging.getLogger("meridian.api.msp.heartbeat")
+    monkeypatch.setenv("DATABASE_URL", scratch_database)
+
+    _upgrade_to_head(scratch_database)
+
+    assert not warned.disabled
