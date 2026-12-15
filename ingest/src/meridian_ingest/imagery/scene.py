@@ -324,9 +324,18 @@ def _gibs(
 
 
 def _decoded(one: StoredArtefact) -> NDArray[np.uint8]:
-    """A GIBS tile's pixels, ``(3, 512, 512)``."""
-    with Image.open(io.BytesIO(one.read_bytes())) as image:
-        rgb = image.convert("RGB")
+    """A GIBS tile's pixels, ``(3, 512, 512)``.
+
+    A server can answer a tile's address with something that is not a picture,
+    such as an error page. That is this scene's failure, named by its raw path,
+    and never one that ends a refresh of every other area.
+    """
+    try:
+        with Image.open(io.BytesIO(one.read_bytes())) as image:
+            rgb = image.convert("RGB")
+    except (OSError, SyntaxError, ValueError, Image.DecompressionBombError) as exc:
+        message = f"{one.raw_path} is not a picture that can be read: {exc}"
+        raise RenderError(message) from exc
     if rgb.size != (_GIBS_TILE_PX, _GIBS_TILE_PX):
         message = f"{one.raw_path} is {rgb.size}, not a {_GIBS_TILE_PX}-px tile"
         raise RenderError(message)

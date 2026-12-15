@@ -115,7 +115,9 @@ def _store_window(  # noqa: PLR0913 — a window's place and content, each a lev
     return store.publish(provenance, [window_bytes(window, record)]).raw_path
 
 
-def _store_gibs_tiles(store: RawStore, colour: tuple[int, int, int]) -> list[str]:
+def _store_gibs_tiles(
+    store: RawStore, colour: tuple[int, int, int], *, first: bytes | None = None
+) -> list[str]:
     day = datetime(2026, 11, 17, tzinfo=UTC)
     span = tile_span_deg(GIBS_SOURCE.level)
     paths = []
@@ -139,7 +141,8 @@ def _store_gibs_tiles(store: RawStore, colour: tuple[int, int, int]) -> list[str
                 "north": north,
             },
         )
-        paths.append(store.publish(provenance, [buffer.getvalue()]).raw_path)
+        body = first if first is not None and not paths else buffer.getvalue()
+        paths.append(store.publish(provenance, [body]).raw_path)
     return paths
 
 
@@ -356,6 +359,18 @@ def test_gibs_tiles_are_cut_to_the_box_on_their_own_grid(tmp_path: Path) -> None
 
 
 # --- what is refused ------------------------------------------------------------------
+
+
+def test_a_tile_that_is_not_a_picture_is_refused_by_its_raw_path(
+    tmp_path: Path,
+) -> None:
+    store = RawStore(tmp_path / "raw")
+    paths = _store_gibs_tiles(store, (90, 120, 60), first=b"<html>busy</html>")
+
+    with pytest.raises(RenderError, match="is not a picture that can be read") as err:
+        compose(store, paths, BOX)
+
+    assert paths[0] in str(err.value)
 
 
 def test_a_classification_window_is_never_drawn(tmp_path: Path) -> None:

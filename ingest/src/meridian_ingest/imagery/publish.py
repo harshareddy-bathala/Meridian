@@ -35,8 +35,6 @@ Reference: docs/DECISIONS.md D-229, D-369, D-371, D-375.
 from __future__ import annotations
 
 import fcntl
-import hashlib
-import json
 import os
 import shutil
 import time
@@ -51,10 +49,16 @@ from meridian_ingest.imagery.model import (
     ImageryIndex,
     ImageryManifest,
     IndexEntry,
-    MalformedImageryError,
     manifest_sha256,
 )
 from meridian_ingest.imagery.model_checks import HASH12
+from meridian_ingest.imagery.published import (
+    INDEX_NAME,
+    MANIFEST_NAME,
+    damaged_files,
+    read_index,
+    read_manifest,
+)
 from meridian_ingest.raw_manifest import canonical_bytes
 
 __all__ = [
@@ -71,8 +75,6 @@ __all__ = [
     "scratch_directory",
 ]
 
-INDEX_NAME = "index.json"
-MANIFEST_NAME = "manifest.json"
 INCOMING = ".incoming"
 _LOCK = ".lock"
 _STALE_SCRATCH_S = 24 * 3600
@@ -178,62 +180,6 @@ def retain(entries: Sequence[IndexEntry], max_bytes: int) -> tuple[IndexEntry, .
         total -= one.size_bytes
     kept = [one for one in entries if one not in dropped]
     return tuple(sorted(kept, key=_listed))
-
-
-def read_index(root: Path) -> ImageryIndex:
-    """The index, or an empty one when nothing has been published.
-
-    Raises:
-        MalformedImageryError: The file is there and cannot be read whole. It
-            is never replaced on a guess: a publish stops instead.
-    """
-    path = root / INDEX_NAME
-    try:
-        raw = path.read_bytes()
-    except FileNotFoundError:
-        return ImageryIndex(scenes=())
-    try:
-        return ImageryIndex.from_json(json.loads(raw))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        message = f"{path} is not JSON: {exc}"
-        raise MalformedImageryError(message) from exc
-
-
-def read_manifest(root: Path, name: str) -> ImageryManifest:
-    """The manifest of the scene published as ``name``.
-
-    Raises:
-        MalformedImageryError: ``name`` is not a scene's name, nothing is
-            there, or its manifest breaks a rule.
-    """
-    if not HASH12.match(name):
-        message = f"{name!r} is not a scene's name: twelve lower-case hex digits"
-        raise MalformedImageryError(message)
-    path = root / name / MANIFEST_NAME
-    try:
-        stored = json.loads(path.read_bytes())
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-        message = f"{path} could not be read: {exc}"
-        raise MalformedImageryError(message) from exc
-    return ImageryManifest.from_json(stored)
-
-
-def damaged_files(root: Path, name: str, manifest: ImageryManifest) -> tuple[str, ...]:
-    """The files of a published scene that no longer match its manifest."""
-    damaged = []
-    for one in manifest.files:
-        path = root / name / one.path
-        try:
-            data = path.read_bytes()
-        except OSError:
-            damaged.append(one.path)
-            continue
-        if (
-            len(data) != one.size_bytes
-            or hashlib.sha256(data).hexdigest() != one.sha256
-        ):
-            damaged.append(one.path)
-    return tuple(damaged)
 
 
 # --- the steps -------------------------------------------------------------------

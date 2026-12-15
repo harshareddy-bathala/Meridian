@@ -53,6 +53,7 @@ from meridian_ingest.imagery.publish import (  # noqa: E402
     retain,
     scratch_directory,
 )
+from meridian_ingest.imagery.scene import RenderError  # noqa: E402
 from meridian_ingest.imagery.search import SearchContext, search_area  # noqa: E402
 from meridian_ingest.imagery.sources import (  # noqa: E402
     SENTINEL2_SOURCE,
@@ -112,7 +113,14 @@ class Archive:
         self.items: list[dict[str, object]] = []
         self.files: dict[str, Path] = {}
 
-    def scene(self, item_id: str, *, days_ago: float, colour: int = 120) -> None:
+    def scene(
+        self,
+        item_id: str,
+        *,
+        days_ago: float,
+        colour: int = 120,
+        datatake: str | None = None,
+    ) -> None:
         when = NOW - timedelta(days=days_ago)
         base = f"https://cogs.example.invalid/{item_id}"
         self.items.append(
@@ -124,7 +132,7 @@ class Archive:
                     "datetime": when.strftime("%Y-%m-%dT%H:%M:%SZ"),
                     "platform": "sentinel-2b",
                     "proj:epsg": 32643,
-                    "s2:datatake_id": item_id,
+                    "s2:datatake_id": datatake or item_id,
                     "eo:cloud_cover": 3.0,
                     "updated": "2026-11-17T00:00:00Z",
                 },
@@ -305,6 +313,40 @@ def test_a_stac_scene_without_its_cloud_layer_is_refused(
 
     with pytest.raises(BuildError, match="scl windows its cloud is counted from"):
         build_scene(store, replace(request, raw_paths=without), tmp_path / "scene")
+
+
+def test_a_picture_is_never_captioned_with_another_passes_cloud(
+    tmp_path: Path, store: RawStore, summary: Path
+) -> None:
+    archive = Archive(tmp_path / "archive")
+    archive.scene("S2B_one", days_ago=2)
+    archive.scene("S2B_two", days_ago=5)
+    found = searched(archive, store)
+    assert found.chosen is not None
+    other = next(one for one in found.considered if one is not found.chosen)
+    request = request_for(found, summary)
+    swapped = (
+        tuple(p for p in request.raw_paths if p not in found.chosen.raw_paths)
+        + other.raw_paths
+    )
+
+    with pytest.raises(BuildError, match="counted on the granules drawn"):
+        build_scene(store, replace(request, raw_paths=swapped), tmp_path / "scene")
+
+
+def test_a_pass_of_two_granules_is_still_one_scene(
+    tmp_path: Path, store: RawStore, summary: Path
+) -> None:
+    archive = Archive(tmp_path / "archive")
+    archive.scene("S2B_east", days_ago=2, datatake="DT_ONE")
+    archive.scene("S2B_west", days_ago=2, datatake="DT_ONE")
+    found = searched(archive, store)
+    assert found.chosen is not None
+    assert found.chosen.item_ids == ("S2B_east", "S2B_west")
+
+    manifest = build_scene(store, request_for(found, summary), tmp_path / "scene")
+
+    assert manifest.platform == "Sentinel-2B"
 
 
 def test_satellites_are_named_as_their_operators_name_them() -> None:
@@ -563,6 +605,28 @@ def test_verify_says_which_file_no_longer_matches(
     assert f"{done.hash}/scene.pgw no longer matches" in capsys.readouterr().err
 
 
+def test_verify_refuses_a_manifest_changed_only_in_its_whitespace(
+    tmp_path: Path,
+    store: RawStore,
+    config: Path,
+    summary: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    archive = Archive(tmp_path / "archive")
+    archive.scene("S2B_one", days_ago=2)
+    root = tmp_path / "imagery"
+    _, done = published(root, store, request_for(searched(archive, store), summary))
+    manifest = root / done.hash / MANIFEST_NAME
+    (root / done.hash).chmod(0o755)
+    manifest.chmod(0o644)
+    manifest.write_bytes(manifest.read_bytes() + b"\n")
+
+    code = cli.main(["--config", str(config), "imagery", "verify", done.hash])
+
+    assert code == 1
+    assert f"does not hash to {done.hash}" in capsys.readouterr().err
+
+
 def test_verify_needs_the_summary_the_scene_was_made_from(
     tmp_path: Path,
     store: RawStore,
@@ -617,6 +681,44 @@ def test_a_refresh_round_publishes_each_areas_scene(
     assert not failed
     (entry,) = read_index(tmp_path / "imagery").scenes
     assert (tmp_path / "imagery" / entry.hash / MANIFEST_NAME).is_file()
+
+
+def test_one_areas_unreadable_picture_does_not_end_the_round(
+    tmp_path: Path,
+    store: RawStore,
+    config: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    archive = Archive(tmp_path / "archive")
+    archive.scene("S2B_one", days_ago=2)
+    two = tmp_path / "two-areas.json"
+    body = json.loads(write_summary(two).read_text(encoding="utf-8"))
+    body["areas"].append({**body["areas"][0], "area_id": AREA_ID + 1, "label": "Next"})
+    two.write_text(json.dumps(body), encoding="utf-8")
+
+    @contextmanager
+    def local(settings: object, now: datetime) -> Iterator[SearchContext]:
+        del settings, now
+        yield archive.context(store)
+
+    real = cli_imagery_run.publish_request
+
+    def first_fails(settings: object, request: SceneRequest, at: datetime) -> None:
+        if request.area.area_id == AREA_ID:
+            message = "nasa_gibs/x is not a picture that can be read"
+            raise RenderError(message)
+        real(settings, request, at)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(cli_imagery_run, "searching", local)
+    monkeypatch.setattr(cli_imagery_run, "publish_request", first_fails)
+
+    failed = cli_imagery_run.refresh_round(
+        load_settings(config), (SENTINEL2_SOURCE,), two, None, now=NOW
+    )
+
+    assert failed
+    (entry,) = read_index(tmp_path / "imagery").scenes
+    assert entry.area_id == AREA_ID + 1
 
 
 def test_list_runs_without_the_imagery_extra_and_says_when_none_is_published(

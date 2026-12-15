@@ -138,6 +138,7 @@ def build_scene(
     rendered = render_composed(
         scene, directory, markers=markers.annotations, credits=markers.credits
     )
+    _one_pass(parts)
     cloud = _cloud(parts, area)
     platform = _platform(parts)
     credit = credit_for(parts.source, scene.acquired_at.year)
@@ -263,6 +264,38 @@ def _cloud(parts: _Parts, area: PublishedArea) -> CloudCount | None:
         message = "the classification windows do not cover the box with valid pixels"
         raise BuildError(message)
     return count
+
+
+def _one_pass(parts: _Parts) -> None:
+    """The cloud is counted on the very granules that are drawn.
+
+    A search keeps the classification windows of every pass it read, so a
+    hand-made ``render`` could pair one pass's picture with another's count,
+    and the caption would state a cloud fraction the picture never had. Both
+    kinds of window must name the same items, and those items must be one
+    acquisition on one grid in the catalogue answer (D-372). A pass of several
+    granules, as on a granule edge, is still one acquisition.
+    """
+    source = parts.source
+    if not isinstance(source, StacSource):
+        return
+    counted = {read_scene_window(one.artefact).item_id for one in parts.classification}
+    drawn = {read_scene_window(one.artefact).item_id for one in parts.display}
+    if counted != drawn:
+        message = (
+            "the cloud must be counted on the granules drawn: "
+            f"counted {sorted(counted)}, drawn {sorted(drawn)}"
+        )
+        raise BuildError(message)
+    body = parts.catalogue[0].artefact.read_bytes()
+    candidates, _, _ = parse_search(body, source)
+    passes = {(one.acquisition, one.crs) for one in candidates if one.item_id in drawn}
+    if len(passes) > 1:
+        message = (
+            "one scene is one acquisition on one grid in its catalogue answer, "
+            f"not {len(passes)}"
+        )
+        raise BuildError(message)
 
 
 def _platform(parts: _Parts) -> str:
