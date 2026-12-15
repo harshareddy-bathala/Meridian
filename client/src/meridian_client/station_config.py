@@ -49,7 +49,11 @@ No physical SDR adapter ships yet (D-124), and naming one here would promise
 something that does not exist. A station configured for one is told so.
 """
 
-TABLES = frozenset({"station", "receiver", "decoders", "policy", "disk", "retention"})
+TABLES = frozenset(
+    {"station", "receiver", "decoders", "policy", "disk", "retention", "profile"}
+)
+"""Every table a station's file may hold. ``[profile]`` is read only by
+``meridian-register`` (:mod:`meridian_client.station_profile`, D-390)."""
 RECORDING_KEYS = frozenset(
     {"path", "sample_rate_hz", "sample_format", "centre_freq_hz", "gain_db"}
 )
