@@ -299,3 +299,11 @@ def test_an_owner_downloads_their_receptions_marked_and_uncached(
     assert row.split(",")[-1] in {"true", "false"}
     assert spreadsheet_safe("=HYPERLINK(1)") == "'=HYPERLINK(1)"
     assert spreadsheet_safe("lrpt") == "lrpt"
+
+
+def test_no_public_description_names_the_owner_surface(client: TestClient) -> None:
+    """The public API's reference carries no owner route, model or field."""
+    described = client.get("/openapi.json").text.lower()
+
+    for word in ("/owner/", "owner_key", "ownerstation", "maintenance_window", "mok_"):
+        assert word not in described, word
