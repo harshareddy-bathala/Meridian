@@ -10,6 +10,7 @@ __all__ = [
     "DeclareWindow",
     "OwnerAssignment",
     "OwnerHeartbeat",
+    "OwnerLoss",
     "OwnerReport",
     "OwnerStation",
     "OwnerWindow",
@@ -110,3 +111,22 @@ class OwnerReport(BaseModel):
     subject: str | None
     body: str | None
     """``None`` when what it was written from is no longer stored."""
+
+
+class OwnerLoss(BaseModel):
+    """A lost pass of the owner's station, diagnosed, with every finding as stored."""
+
+    diagnosis_id: int
+    assignment_id: str
+    satellite_id: str
+    window_start: datetime
+    window_end: datetime
+    classification: str
+    cause: str
+    tested: list[dict[str, object]]
+    """Every cause tested and what it found, unrounded: the public list rounds
+    and filters these (D-331); the owner sees what ``meridian diagnosis
+    explain`` prints."""
+    method: str
+    computed_at: datetime
+    simulated: bool
