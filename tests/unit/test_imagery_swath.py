@@ -21,6 +21,7 @@ import pytest
 from meridian.orbit.scan_geometry import scan_ground_points
 from meridian.orbit.types import ElementSet
 from meridian_ingest.imagery.coastline import WARN_P95_KM, check_coastline
+from meridian_ingest.imagery.model_geometry import Bounds
 from meridian_ingest.imagery.swath import ControlGrid, pixel_positions, warp_swath
 
 METEOR_LIKE = ElementSet(
@@ -167,3 +168,54 @@ def test_the_same_pass_placed_with_late_line_times_is_unverified() -> None:
     assert check.verdict == "unverified"
     assert check.p95_km is not None
     assert check.p95_km > WARN_P95_KM
+
+
+def test_a_swath_warped_onto_an_areas_box_fills_that_grid_and_says_how_much() -> None:
+    lat, lon, _ = pixel_positions(_control(), (ROWS, COLS))
+    lat_c, lon_c = float(lat[ROWS // 2, COLS // 2]), float(lon[ROWS // 2, COLS // 2])
+    channel = np.full((ROWS, COLS), 90, dtype=np.uint8)
+
+    inside = Bounds(lon_c - 0.5, lat_c - 0.5, lon_c + 0.5, lat_c + 0.5)
+    placed = warp_swath(channel, lat, lon, box=inside)
+    dx, _, west, _, e, north = placed.transform
+    assert (west, north) == (inside.west, inside.north)
+    assert dx == pytest.approx(-e / np.cos(np.radians(lat_c)), rel=1e-3)
+    assert placed.covered_share == 1.0
+
+    # A box across the swath's east edge: covered exactly where the swath's own
+    # outline says, to within the warp's edge pixels. Nothing is drawn beyond it.
+    row = ROWS // 3
+    edge_lat, edge_lon = float(lat[row, -1]), float(lon[row, -1])
+    straddling = Bounds(edge_lon - 1.0, edge_lat - 0.3, edge_lon + 1.0, edge_lat + 0.3)
+    half = warp_swath(channel, lat, lon, box=straddling)
+    inside = _inside_outline(half.transform, half.gray_alpha.shape[1:], lat, lon)
+    covered = half.gray_alpha[1] == 255
+    assert 0.2 < half.covered_share < 0.8
+    assert np.mean(covered != inside) < 0.03
+
+    away = Bounds(lon_c + 40.0, lat_c - 0.5, lon_c + 41.0, lat_c + 0.5)
+    assert warp_swath(channel, lat, lon, box=away).covered_share == 0.0
+
+
+def _inside_outline(
+    transform: tuple[float, ...],
+    shape: tuple[int, ...],
+    lat: np.ndarray,
+    lon: np.ndarray,
+) -> np.ndarray:
+    """Which picture pixels fall inside the swath's outline (even-odd rule)."""
+    ring_lat = np.concatenate([lat[0], lat[1:, -1], lat[-1, ::-1], lat[::-1, 0]])
+    ring_lon = np.concatenate([lon[0], lon[1:, -1], lon[-1, ::-1], lon[::-1, 0]])
+    dx, _, west, _, e, north = transform
+    rows, cols = np.mgrid[0 : shape[0], 0 : shape[1]]
+    y, x = north + (rows + 0.5) * e, west + (cols + 0.5) * dx
+    inside = np.zeros(shape, dtype=bool)
+    x1, y1 = ring_lon, ring_lat
+    x2, y2 = np.roll(ring_lon, -1), np.roll(ring_lat, -1)
+    for ax, ay, bx, by in zip(x1, y1, x2, y2, strict=True):
+        if ay == by:
+            continue
+        crosses = (ay > y) != (by > y)
+        at = ax + (y - ay) * (bx - ax) / (by - ay)
+        inside ^= crosses & (x < at)
+    return inside

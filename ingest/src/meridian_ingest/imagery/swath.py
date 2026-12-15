@@ -34,6 +34,8 @@ from rasterio.enums import Resampling
 from rasterio.transform import Affine
 from rasterio.warp import reproject
 
+from meridian_ingest.imagery.model_geometry import Bounds
+
 __all__ = ["ControlGrid", "PlacedSwath", "pixel_positions", "warp_swath"]
 
 Grid = NDArray[np.float64]
@@ -72,6 +74,11 @@ class PlacedSwath:
     """``(dx, 0, west, 0, -dy, north)`` in degrees."""
     resolution_m: float
     """The picture's pixel on the ground, north to south."""
+
+    @property
+    def covered_share(self) -> float:
+        """The share of the picture's pixels the swath covered, in ``[0, 1]``."""
+        return float(np.mean(self.gray_alpha[1] == _OPAQUE))
 
 
 def pixel_positions(
@@ -127,11 +134,21 @@ def _bilinear(
     )
 
 
-def warp_swath(channel: NDArray[np.uint8], lat_deg: Grid, lon_deg: Grid) -> PlacedSwath:
+def warp_swath(
+    channel: NDArray[np.uint8],
+    lat_deg: Grid,
+    lon_deg: Grid,
+    *,
+    box: Bounds | None = None,
+) -> PlacedSwath:
     """Warp a swath, whose pixels' positions are known, onto a map's grid.
 
     The picture's pixel is the swath's own median pixel on the ground, so the
-    warp neither invents detail nor throws it away at nadir.
+    warp neither invents detail nor throws it away at nadir. With ``box``, the
+    picture is that box, a published area's, with its north-west corner at the
+    box's and pixels square at the box's centre latitude, as Stage 38 grids an
+    archive scene (D-373); what the swath did not reach is transparent.
+    Without it, the picture is the swath's own extent.
 
     Raises:
         ValueError: The arrays differ in shape.
@@ -139,11 +156,17 @@ def warp_swath(channel: NDArray[np.uint8], lat_deg: Grid, lon_deg: Grid) -> Plac
     if channel.shape != lat_deg.shape or channel.shape != lon_deg.shape:
         raise ValueError("channel, lat_deg and lon_deg must share one shape")
     resolution_km = _median_step_km(lat_deg, lon_deg)
-    centre = math.radians(float(np.mean(lat_deg)))
+    if box is None:
+        box = Bounds(
+            float(lon_deg.min()),
+            float(lat_deg.min()),
+            float(lon_deg.max()),
+            float(lat_deg.max()),
+        )
+    west, south, east, north = box.west, box.south, box.east, box.north
+    centre = math.radians((south + north) / 2.0)
     dy = resolution_km / _KM_PER_DEG
     dx = dy / math.cos(centre)
-    west, east = float(lon_deg.min()), float(lon_deg.max())
-    south, north = float(lat_deg.min()), float(lat_deg.max())
     width = max(1, math.ceil((east - west) / dx))
     height = max(1, math.ceil((north - south) / dy))
     transform = (dx, 0.0, west, 0.0, -dy, north)
