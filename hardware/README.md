@@ -56,7 +56,7 @@ data/cad-venv/bin/python hardware/export.py data/fit-28 \
 - The three lids take four M3 through bolts each. Size bolts and nuts against
   the printed stack. The two radio trays have opposing 24 mm cable openings
   and paired slots for retaining straps. Allow room for insulation, cable
-  strain relief and the mated connectors in the receive circuit.
+  strain relief and the mated connectors in the [receive circuit](circuit.md).
 - The [Pi 5 mechanical drawing](https://datasheets.raspberrypi.com/rpi5/raspberry-pi-5-mechanical-drawing.pdf)
   gives an 85 × 56 mm board, a 58 × 49 mm hole pattern and a 3.5 mm datum.
   USB and Ethernet face +X, power and HDMI face −Y. Use the four M2.5
