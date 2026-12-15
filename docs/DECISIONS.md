@@ -7351,6 +7351,55 @@ The roadmap's last page is for someone who owns no station and is deciding wheth
 
 ---
 
+## D-390 — A station registers from its own command, with its profile beside its configuration and its invite off the command line
+
+**2026-12-15 · accepted** · *`meridian_client/{register_station,station_profile}.py`, `meridian-register`; `meridian_client/station_config.py` (`[profile]` accepted); `meridian_client/station.py` (its refusal names the command); `client/pyproject.toml`; `docs/OPERATIONS.md` § Registering a station, and their tests; Stage 40, which reserved D-390–D-394 for registration. Applies D-023, D-034, D-125, D-127 and D-175.*
+
+Stage 40's first clause: *a command that redeems an invite, writes the credentials and is safe to run twice.* Before this, `meridian_client.registration.register` existed and only the simulator called it, building each profile in code. A real station had the function and no way to call it.
+
+**Decision.**
+- **`meridian-register --config station.toml`**, also `python -m meridian_client.register_station`. It is a separate program, not a mode of `meridian-station`. The station's service must never register on its own (D-023: a wiped disk would spend an invite), so registering cannot be one flag away from the command the unit runs.
+- **The station's description is a `[profile]` table in the same file** the station runs from: name, operator, latitude, longitude, altitude, publishing precision, declared horizon mask, and one `[[profile.chains]]` per receive chain. One file says what a station is (D-127). The running station accepts the table and ignores it, because nothing declared there changes until the station registers again. Every value is checked for type and range before an invite is spent. The checks cover MSP §4.1's bands, polarisations and ranges, the mask's azimuth and elevation (D-175), and MSP §5's pairing of `simulated` with `simulator_run_id` and `seed`. An unknown key is refused by name, as everywhere in the file. The platform checks the same body again and remains the authority.
+- **The receiver decides whether the station may say it is simulated.** A `simulated` or `replay` receiver does not hear the sky, so the client refuses to run it for a measured station (D-125). Registering one as measured is therefore refused before sending, because the invite would be spent on a station that can never start. A receiver that hears the sky may not register as simulated.
+- **The invite never appears in `argv`.** It is read from `--invite-file PATH`, from standard input with `--invite-file -`, or from a prompt that does not echo. Shell history and the process list keep a command line; an invite is a credential until it is redeemed. The parser has no option that takes the invite itself, and a test holds that.
+- **The token is never printed.** The command prints the station id, whether it is simulated, where the credentials are, and to keep a copy of `registration_key`.
+
+*Rejected: a `register` subcommand of `meridian-station`.* Its unit's `ExecStart` would be one word away from spending an invite.
+
+*Rejected: a separate profile file.* Two files that must agree about one station, and nothing to say which wins when they don't.
+
+*Rejected: `--invite TOKEN`.* It is the convenient spelling and the one that leaks.
+
+---
+
+## D-391 — Running the register command again is safe in every state the station's directory can be in
+
+**2026-12-15 · accepted** · *`meridian_client/register_station.py`; `meridian_client/credentials.py` (`restore_registration_key`, and the hard-linked first key from `fix/registration-key-race`); `tests/unit/test_register_command.py`, `tests/msp_conformance/test_register_command.py`; Stage 40. Follows D-390. Applies D-023, D-024 and D-034.*
+
+D-023 makes `register` idempotent on the wire. A command is idempotent only if it also decides correctly whether to send. Each state of the state directory therefore has one answer, and none spends a second invite or makes a second station:
+
+| The directory holds | The command |
+|---|---|
+| credentials | sends nothing, says which station this is, exits 0; it needs no invite |
+| a registration key, no credentials | sends that key again: the retry of a registration whose answer was lost (D-023), or a station given an invite bound to it after losing its credentials (D-034) |
+| neither | writes a key first, then sends (D-023) |
+| credentials it cannot read | sends nothing and exits 1: registering would make a duplicate, and the file is looked at before it is moved |
+| credentials, with `--rotate` | sends the station's own key with an invite bound to it, and keeps the new token only if the platform answers with the same `station_id` (D-034) |
+
+**A rotation answered with another station is not kept.** An unbound invite given by mistake makes the platform admit a new station rather than rotate the old one. The command leaves the existing credentials as they were. It names the new station id for an operator to revoke (`meridian station revoke`), and names `--for-station` for the invite that would have worked. The duplicate row cannot be undone from the station. Writing its credentials would quietly change the station's identity, and that is the worse outcome.
+
+**A rotation presents the key the station has always had.** If `registration_key` was lost but `credentials.json` still holds a copy, the copy is written back before sending, and only if that name is free. A different key already there is refused: the two files disagree about who the station is, and neither may be guessed. Without this, `ensure_registration_key` would mint a fresh key, and the bound invite would refuse it.
+
+**`--rotate` cannot change whether a station is simulated.** The credentials keep what the station registered as (D-127). A profile that now says otherwise is refused before sending.
+
+**The first key survives two concurrent first runs.** Codex's `fix/registration-key-race` publishes a new key by hard link, which succeeds only while the name is free. Two processes that both found no file therefore send the same key. It ships with this command, the first caller where two runs of one station are plausible: an operator and a provisioning script, or a retry while the first run is still waiting.
+
+*Rejected: re-registering whenever the credentials are unreadable.* It is the failure D-023 exists to prevent, made by the command written to prevent it.
+
+*Rejected: sending with existing credentials and no `--rotate`, relying on the platform's recovery window.* Inside the window this rotates a working token for no reason. Outside it, it is refused as an invalid invite, an error that says nothing to an operator who only ran the command twice.
+
+---
+
 ## Open
 
 All four questions carried from `MSP-SPEC.md` §9 are now resolved.
@@ -7753,6 +7802,8 @@ All four questions carried from `MSP-SPEC.md` §9 are now resolved.
 | D-368 the success criteria, published from a sealed run | `platform/src/meridian/reports/criteria.py`; `platform/src/meridian/cli_report.py`; `platform/src/meridian/api/public/{reports,models/criteria}.py`; `platform/src/meridian/config.py`; `deploy/{docker-compose.yml,.env.example}`; `dashboard/src/{Criteria,criteria,Reports}.ts(x)`; `dashboard/src/app.css`; `deploy/front/snapshot-routes.txt`; `docs/{THREAT-MODEL,OPERATIONS}.md`; `tests/unit/{test_report_criteria,test_public_privacy}.py`; `tests/integration/test_public_reports_endpoint.py` |
 | D-369 the data page and the public cut of an evidence package | `platform/src/meridian/public_precision.py`; `platform/src/meridian/datasets/{evidence_config,evidence_public,evidence_dataset,evidence_datasheet,evidence_index}.py`; `platform/src/meridian/cli_dataset.py`; `platform/src/meridian/api/public/{datasets,models/datasets,window_privacy,surface}.py`; `platform/src/meridian/config.py`; `deploy/{docker-compose.yml,.env.example,Dockerfile}`; `.dockerignore`; `deploy/front/{nginx.conf,snapshot-routes.txt}`; `deploy/tools/front_warm.py`; `dashboard/src/{Data,datasets,apiReference,credits,InlineParts,ReleaseNotes,releaseNotes,route,Nav,App}.ts(x)`; `dashboard/src/app.css`; `analysis/configs/dataset.toml.example`; `docs/{THREAT-MODEL,OPERATIONS}.md`; `tests/unit/{test_evidence_publish,test_evidence_config,test_public_privacy,test_front_warm,test_front_config}.py`; `tests/integration/test_public_datasets_endpoint.py` |
 | D-370 the station planner, and the batched coarse scan | `platform/src/meridian/api/public/{plan,plan_search,plan_model,models/plan,models/plan_model,surface}.py`; `platform/src/meridian/orbit/{pass_search,skyfield_service,range_rate}.py`; `platform/src/meridian/prediction/planner_file.py`; `platform/src/meridian/cli_model.py`; `platform/src/meridian/config.py`; `platform/src/meridian/api/rate_limits.py`; `platform/src/meridian/log_redaction.py`; `deploy/front/nginx.conf`; `deploy/{docker-compose.yml,.env.example}`; `dashboard/src/{Plan,plan,route,Nav,App,WaysIn}.ts(x)`; `dashboard/src/app.css`; `docs/{THREAT-MODEL,OPERATIONS}.md`; `tests/unit/{test_station_plan,test_pass_search,test_pass_windows_reference,test_public_privacy,test_front_config,test_log_redaction}.py`; `tests/integration/test_public_plan_endpoint.py`; `dashboard/src/plan.test.ts` |
+| D-390 a station registers from its own command | `client/src/meridian_client/{register_station,station_profile,station_config,station}.py`; `client/pyproject.toml`; `docs/OPERATIONS.md`; `tests/unit/{test_register_command,test_station_profile}.py` |
+| D-391 registering again is safe in every state | `client/src/meridian_client/{register_station,credentials}.py`; `tests/unit/{test_register_command,test_credentials}.py`; `tests/msp_conformance/test_register_command.py` |
 
 **On the joint review.** `MSP-SPEC.md` required a joint review by all three team members before Phase 1 implementation began. That review did not take place as a meeting. D-012 through D-022 were written instead: every gap the review would have been convened to find is recorded above with its reasoning and its rejected alternative, and the specification is frozen at 0.1 by that written record.
 

@@ -143,8 +143,9 @@ The platform's CLI is in the image, so `compose exec api meridian …` runs it a
 |---|---|
 | Admit a station | `compose exec api meridian invite create --label <who>` — prints the invite once |
 | Admit several | `compose exec api meridian invite create --label <who> --count 5 > invites.txt` |
+| Register a station with its invite | on the station: `meridian-register --config station.toml`, which prompts for it; safe to run again (D-390, D-391) |
 | List invites | `compose exec api meridian invite list` |
-| Recover a station that got 401 | `compose exec api meridian invite create --label <who> --for-station <station_id>` (D-034) |
+| Recover a station that got 401 | `compose exec api meridian invite create --label <who> --for-station <station_id>`, then `meridian-register --config … --rotate` on the station (D-034, D-391) |
 | Shut a station out | `compose exec api meridian station revoke --station-id <station_id>` |
 | Rotate a platform secret | `python deploy/tools/rotate_secret.py rotate <name>` — § Rotating secrets |
 | Load satellites | `compose exec api meridian catalogue load --file deploy/catalogue/development.json` |
@@ -241,6 +242,71 @@ admitting one.
 The state directory holds everything the station owns: `credentials.json`,
 `registration_key`, `held.json`, `outbox/` and `captures/`.
 
+### Registering a station
+
+A station registers once, from its own command, with an invite an operator
+issues on the platform (D-390). Say what the station is in a `[profile]` table of
+the same file. Only `meridian-register` reads it; the running station ignores it.
+
+```toml
+[profile]
+name = "station-001"
+operator = "meridian"
+lat_deg = 12.9716
+lon_deg = 77.5946
+alt_m = 920.0                       # above the ellipsoid; required
+location_precision_decimals = 2     # how precisely it is published, 1 to 6
+horizon_mask = [[0.0, 5.0], [90.0, 12.0]]   # [azimuth_deg, min_elevation_deg]
+# simulated = true                  # only with a simulated or replay receiver,
+# simulator_run_id = "…"            # and then with both of these (MSP §5)
+# seed = 7
+
+[[profile.chains]]                  # one table per receive chain
+band = "vhf"                        # vhf, uhf, l, s or other
+freq_min_hz = 136000000
+freq_max_hz = 138000000
+modes = ["lrpt"]
+polarisation = "rhcp"               # rhcp, lhcp, linear_v, linear_h, linear or none
+tracking = false
+min_elevation_deg = 10.0
+```
+
+On the platform, issue the invite and hand it over out of band:
+
+```bash
+docker compose -f deploy/docker-compose.yml exec api meridian invite create --label station-001
+```
+
+On the station, as the account that runs it, register:
+
+```bash
+meridian-register --config /etc/meridian/station.toml            # prompts for the invite
+meridian-register --config /etc/meridian/station.toml --invite-file invite.txt
+```
+
+**The invite is never an argument**, because shell history and the process list
+keep one: it comes from a prompt that does not echo, a file, or standard input
+with `--invite-file -`. Delete the file afterwards. The command prints the station
+id and where the credentials are, never the token.
+
+**Running it again is safe** (D-391). A registered station sends nothing and
+needs no invite. A run that failed, because the platform was unreachable or the
+answer was lost, is repeated with the same invite: the key written before the
+first attempt makes the platform recognise it, for up to an hour and until the
+station's first heartbeat (D-023). Unreadable credentials stop the command
+before it sends anything.
+
+**A revoked token** (the station stopped with exit 1 and said so, D-024): issue
+an invite bound to the station, `meridian invite create --label <who>
+--for-station <id>`, and run `meridian-register --config … --rotate`. The station keeps its id and gets
+a new token. If the platform answers with a different station, the invite was
+not bound. The command then keeps the old credentials and names the new station
+for you to revoke.
+
+A `simulated` or `replay` receiver can only register a simulated station, and
+a receiver that hears the sky only a measured one (D-125). The command refuses the
+other pairing before spending the invite.
+
 ### Running a station
 
 ```bash
@@ -252,8 +318,7 @@ or a container runs. `--ticks N` stops after N ticks, for a commissioning run.
 
 **It does not register.** Registration consumes an invite and mints the only copy
 of a bearer token (D-023), so a station with no credentials says so and stops
-rather than quietly burning an invite. Admit it with `meridian invite create`
-first, and register it with the invite that prints.
+rather than quietly burning an invite. Register it first, as above.
 
 A revoked token stops the station with the sentence that says what to do, and
 exit code 1 (D-024).
@@ -1879,7 +1944,7 @@ What happens by itself when each part fails, what to do, and the test that prove
 | Failure | What happens by itself | What to do | Proven by |
 |---|---|---|---|
 | **The database is lost or damaged** | The API answers 503 on `/healthz`; `DatabaseUnavailable` fires. Stations keep executing what they hold and queue their reports. | Restore the newest dump that passed the drill, below. | CI's backup-and-restore round trip; `test_restore_drill.py`; `test_backup_tools.py` |
-| **A station lost `credentials.json`**, and kept `registration_key` | It stops and says so; it does not re-register on its own (D-024). | Within an hour of registering and before its first heartbeat, run it with the same invite again. Otherwise `meridian invite create --for-station <id>` and give it that invite: same `station_id`, new token (D-034). | `test_psycopg_registry.py` recovery rows; `test_client_registration.py`; `test_a_revoked_station_is_readmitted_by_a_bound_invite` |
+| **A station lost `credentials.json`**, and kept `registration_key` | It stops and says so; it does not re-register on its own (D-024). | Within an hour of registering and before its first heartbeat, run `meridian-register` with the same invite again. Otherwise `meridian invite create --for-station <id>` and run `meridian-register` with that invite: same `station_id`, new token (D-034, D-391). | `test_psycopg_registry.py` recovery rows; `test_client_registration.py`; `test_a_revoked_station_is_readmitted_by_a_bound_invite` |
 | **A station lost `registration_key` too** | Nothing can prove it is the same station. | `meridian station revoke --station-id <old>`, then register it with a fresh invite. Its history stays under the old id. | — by design; nothing may mint a token for a station without its key |
 | **A damaged file in a station's state** | A damaged `credentials.json` or `held.json` stops the client rather than being read as empty; a damaged queued observation is moved to `outbox/failed/` and the rest still send (D-073). | Look at the file the log names. A damaged observation in `outbox/failed/` is lost; it is kept for inspection. | `test_credentials.py`, `test_held_assignments.py`, `test_observation_queue.py`, `test_capture_folder.py` |
 | **An observation upload interrupted** | The report stays queued until acknowledged and is sent again. The platform keys it on the assignment, so a second copy of the same report is answered as the first was and stored once (D-015, D-071). | Nothing. | `test_a_lost_acknowledgement_does_not_produce_a_second_observation`; `test_an_identical_resubmission_returns_the_identical_acknowledgement` |
