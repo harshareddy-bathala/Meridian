@@ -1083,3 +1083,99 @@ def test_a_mask_on_a_chain_that_cannot_receive_the_pass_is_ignored(
 
     assert report.passes_below_the_declared_horizon == ()
     assert report.scheduled == 1
+
+
+# --- a declared maintenance window (D-384) ------------------------------------
+
+
+def _maintain(conn: Any, start_minute: float, end_minute: float) -> int:
+    """Declare the station away for those minutes of the horizon, as its owner."""
+    from meridian.registry.pepper_rotation import Peppers
+    from meridian.store.maintenance import declare_window
+    from meridian.store.owner_keys import create_owner_key
+
+    _, key = create_owner_key(conn, Peppers("maintenance-pepper"), STATION)
+    return declare_window(
+        conn,
+        station_id=STATION,
+        owner_key_id=key.id,
+        starts_at=HORIZON_START + timedelta(minutes=start_minute),
+        ends_at=HORIZON_START + timedelta(minutes=end_minute),
+        now=HORIZON_START - timedelta(hours=1),
+    ).id
+
+
+def test_a_pass_in_a_declared_window_is_left_undecided(
+    rollback: Any, network: dict[str, int]
+) -> None:
+    """Touching the window by a minute is enough; a pass clear of it is scheduled."""
+    with rollback.cursor() as cur:
+        away = _insert_pass(
+            cur, network[METEOR], satellite_id=METEOR, at_minute=0, max_elevation_deg=40
+        )
+        _insert_pass(
+            cur,
+            network[METEOR],
+            satellite_id=METEOR,
+            at_minute=120,
+            max_elevation_deg=40,
+        )
+    _maintain(rollback, 10, 60)
+
+    report = run_schedule(rollback, SkyfieldOrbitService(), a_request())
+
+    assert report.passes_in_declared_maintenance == (away,)
+    assert report.candidates_considered == 1
+    assert [row[1] for row in _decisions(rollback)] == ["scheduled"]
+
+
+def test_a_withdrawn_window_gives_the_pass_back(
+    rollback: Any, network: dict[str, int]
+) -> None:
+    from meridian.store.maintenance import withdraw_window
+
+    with rollback.cursor() as cur:
+        _insert_pass(
+            cur, network[METEOR], satellite_id=METEOR, at_minute=0, max_elevation_deg=40
+        )
+    window = _maintain(rollback, 0, 30)
+    run_schedule(rollback, SkyfieldOrbitService(), a_request())
+
+    assert withdraw_window(
+        rollback, station_id=STATION, window_id=window, now=HORIZON_START
+    )
+    report = run_schedule(rollback, SkyfieldOrbitService(), a_request())
+
+    assert report.passes_in_declared_maintenance == ()
+    assert report.scheduled == 1
+
+
+def test_a_window_declared_over_held_work_takes_it_back_for_good(
+    rollback: Any, network: dict[str, int]
+) -> None:
+    """Revoked for maintenance (D-385); the station naming it does not undo that."""
+    from meridian.store.revocations import reinstate_named
+
+    with rollback.cursor() as cur:
+        _insert_pass(
+            cur, network[METEOR], satellite_id=METEOR, at_minute=0, max_elevation_deg=40
+        )
+    run_schedule(rollback, SkyfieldOrbitService(), a_request())
+    (held,) = rollback.execute(
+        "select assignment_id from assignments where decision = 'scheduled'"
+    ).fetchone()
+
+    _maintain(rollback, 0, 30)
+    named = reinstate_named(
+        rollback, STATION, named=[held], now=HORIZON_START - timedelta(minutes=30)
+    )
+
+    row = rollback.execute(
+        "select state, revoked_reason from assignments where assignment_id = %s",
+        (held,),
+    ).fetchone()
+    assert tuple(row) == ("revoked", "maintenance")
+    assert named == 0
+    again = run_schedule(rollback, SkyfieldOrbitService(), a_request())
+    assert again.scheduled == 0
+    assert len(again.passes_in_declared_maintenance) == 1

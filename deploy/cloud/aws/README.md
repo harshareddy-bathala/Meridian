@@ -168,3 +168,122 @@ Credit is per account and cannot be moved, so the platform moves instead, by `do
 3. Copy the tunnel token across, then stop the old host's stack. The tunnel follows whichever connector is running.
 
 Stations notice nothing but a short gap, and they resend what was not acknowledged (D-129).
+
+## A host for the 72-hour run
+
+The acceptance run gets a host of its own, never the platform's (D-400): the same image, role and security group, a larger type that does not spend CPU credits, a disk that goes with it, and an end it cannot outlive. **It is created only on the operator's word, when the run is to start.** Steps 1 and 2 above are reused, and `$AMI`, `$SUBNET` and `$SG` are looked up as in step 3.
+
+**First, the type and its price.** An account on AWS's Free plan cannot launch an 8 GB Graviton type. Use an account on the paid plan, whose credits still apply. Read the current hourly price for the region before launching:
+
+```bash
+TYPE=m7g.large   # 2 vCPU, 8 GB, not burstable; m6g.large if it is not offered
+aws pricing get-products --region us-east-1 --service-code AmazonEC2 \
+  --filters Type=TERM_MATCH,Field=instanceType,Value=$TYPE Type=TERM_MATCH,Field=regionCode,Value=$AWS_REGION \
+            Type=TERM_MATCH,Field=operatingSystem,Value=Linux Type=TERM_MATCH,Field=tenancy,Value=Shared \
+            Type=TERM_MATCH,Field=preInstalledSw,Value=NA Type=TERM_MATCH,Field=capacitystatus,Value=Used \
+  --query 'PriceList[0]' --output text | python3 -c 'import json,sys; d=json.load(sys.stdin); t=next(iter(d["terms"]["OnDemand"].values())); print(next(iter(t["priceDimensions"].values()))["pricePerUnit"]["USD"], "USD an hour")'
+```
+
+Eighty hours of that, four days of a 40 GB gp3 volume and a public IPv4 address is the run's cost. Set a budget for the month of the run at the cap the team agreed, as in step 4, named `meridian-long-run`.
+
+**The end it cannot outlive, before the host exists.** A guest timer alone is not enough: a setup that fails before the timer is set leaves none, and a reboot clears it. So the deadline is kept outside the host. An EventBridge Scheduler schedule terminates this one instance at a fixed time, with a role that may terminate that instance and nothing else. Make the role first, so it has propagated by the time the schedule needs it:
+
+```bash
+LR=meridian-long-run
+aws iam create-role --role-name "$LR-deadline"   --assume-role-policy-document "$(sed "s/ACCOUNT/$ACCOUNT/" deploy/cloud/aws/deadline-trust.json)"
+```
+
+**Launch it, set to delete itself, and set the deadline at once.** The volume goes with the instance, there is no termination protection, and a shutdown from inside terminates it. Keep `$DEADLINE` and `$LRID`: every later step names them.
+
+```bash
+LRID=$(aws ec2 run-instances \
+  --image-id "$AMI" --instance-type "$TYPE" --subnet-id "$SUBNET" \
+  --security-group-ids "$SG" --associate-public-ip-address \
+  --iam-instance-profile Name="$NAME-ssm" \
+  --metadata-options HttpTokens=required,HttpEndpoint=enabled,HttpPutResponseHopLimit=1 \
+  --block-device-mappings '[{"DeviceName":"/dev/sda1","Ebs":{"VolumeSize":40,"VolumeType":"gp3","Encrypted":true,"DeleteOnTermination":true}}]' \
+  --instance-initiated-shutdown-behavior terminate \
+  --user-data file://deploy/cloud/aws/cloud-init.yaml \
+  --tag-specifications "ResourceType=instance,Tags=[{Key=Name,Value=$LR}]" \
+                       "ResourceType=volume,Tags=[{Key=Name,Value=$LR}]" \
+  --query 'Instances[0].InstanceId' --output text)
+DEADLINE=$(date -u -d '+80 hours' +%Y-%m-%dT%H:%M:%S)   # the run, its settling and the copy
+echo "$LRID ends at $DEADLINE UTC"
+aws iam put-role-policy --role-name "$LR-deadline" --policy-name terminate-one --policy-document \
+  "$(sed "s/REGION/$AWS_REGION/; s/ACCOUNT/$ACCOUNT/; s/INSTANCE/$LRID/" deploy/cloud/aws/deadline-policy.json)"
+sleep 15   # an inline policy takes a moment to be usable by the scheduler
+aws scheduler create-schedule --name "$LR-$LRID" \
+  --schedule-expression "at($DEADLINE)" --schedule-expression-timezone UTC \
+  --flexible-time-window Mode=OFF --action-after-completion DELETE \
+  --target "{\"Arn\":\"arn:aws:scheduler:::aws-sdk:ec2:terminateInstances\",\"RoleArn\":\"arn:aws:iam::$ACCOUNT:role/$LR-deadline\",\"Input\":\"{\\\"InstanceIds\\\":[\\\"$LRID\\\"]}\"}"
+aws scheduler get-schedule --name "$LR-$LRID" --query '[State,ScheduleExpression,Target.Input]'
+```
+
+The last command must print `ENABLED`, `at(<the deadline>)` and the instance id. **If it does not, or any step from here to the run's start fails, end the host and start again:** `aws ec2 terminate-instances --instance-ids "$LRID"`. Nothing else is billed once it is gone.
+
+```bash
+aws ec2 wait instance-status-ok --instance-ids "$LRID"
+aws ssm start-session --target "$LRID"
+```
+
+**On the host, a second end and the checkout.** As the default user, wait for cloud-init, write the deadline down, and set a guest shutdown at the same time. It is the second guard, and a reboot clears it, so step 4 of the run re-arms it from the file:
+
+```bash
+sudo cloud-init status --wait
+echo '<the deadline printed above>' | sudo tee /etc/meridian-long-run-deadline
+sudo shutdown -h +$(( ($(date -u -d "$(cat /etc/meridian-long-run-deadline)Z" +%s) - $(date +%s)) / 60 ))
+lsblk -o NAME,SIZE,MOUNTPOINT   # the root is nvme0n1: EBS appears as NVMe on Nitro
+sudo systemctl enable --now meridian-backup.timer meridian-restore-drill.timer
+```
+
+The two timers are the nightly backup and the weekly restore drill, which the run exercises as service would. Then, as `meridian` in `/opt/meridian`, give the checkout its development configuration. Every `change-me` becomes a random value, and Prometheus gets the same metrics token as the platform, readable by its container:
+
+```bash
+cp deploy/.env.example deploy/.env
+while grep -q '=change-me$' deploy/.env; do
+  sed -i "0,/=change-me$/s//=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')/" deploy/.env
+done
+grep '^METRICS_TOKEN=' deploy/.env | cut -d= -f2- | tr -d '\n' > deploy/prometheus/metrics_token
+chmod 644 deploy/prometheus/metrics_token
+date -u +%Y-%m-%dT%H:%M:%SZ > runs-since   # the snapshot afterwards starts here
+```
+
+The stack uses these development secrets: the host is unreachable from outside, and nothing on it is published. Then run `docs/OPERATIONS.md` § The 72-hour acceptance run, from its pre-flight on.
+
+**Before the run, check the copy can be made.** The upload below needs the offsite bucket and the role's write policy from § 7 **on this account**. If the run's account is not the platform's, make them here first: § 7's first block, from the machine you created the host from. The host itself needs no `offsite.env` and no offsite timer.
+
+**Copy the record off before the end, and check it.** The record is the run's directory, the sealed faults and a raw snapshot covering the run, which `docs/OPERATIONS.md` § The 72-hour acceptance run needs to build the report. The snapshot can only be taken while the database exists, so the host makes the copy itself. `long-run-copy.sh` waits for the run to exit, or until 50 minutes before the deadline, then exports the snapshot, packs the record with its sha256 and uploads both. Install it with a timer for 330 minutes before the deadline, as the default user, before starting the run:
+
+```bash
+sudo install -m 755 /opt/meridian/deploy/cloud/aws/long-run-copy.sh /usr/local/sbin/meridian-long-run-copy
+sudo install -d /etc/meridian
+echo 'MERIDIAN_OFFSITE_BUCKET=<the bucket>' | sudo tee /etc/meridian/long-run-copy.env
+sudo cp /opt/meridian/deploy/cloud/aws/meridian-long-run-copy.service /etc/systemd/system/
+AT=$(date -u -d @$(( $(date -u -d "$(cat /etc/meridian-long-run-deadline)Z" +%s) - 330 * 60 )) '+%F %T')
+printf '[Unit]\nDescription=Copy the 72-hour run'"'"'s record on its last day\n[Timer]\nOnCalendar=%s UTC\nPersistent=true\n[Install]\nWantedBy=timers.target\n' "$AT" \
+  | sudo tee /etc/systemd/system/meridian-long-run-copy.timer
+sudo systemctl daemon-reload && sudo systemctl enable --now meridian-long-run-copy.timer
+systemctl list-timers meridian-long-run-copy.timer --no-pager
+```
+
+To copy by hand instead, once the run has exited: `sudo env MERIDIAN_OFFSITE_BUCKET=<the bucket> /usr/local/sbin/meridian-long-run-copy`. Its log is `journalctl -u meridian-long-run-copy`.
+
+The key is the instance's id, so no other rehearsal's upload can replace this one. The role may write the bucket and never read it, so check the copy from the machine you created the host from, with your own credentials, **before ending the host**:
+
+```bash
+mkdir -p "long-run-$LRID" && cd "long-run-$LRID"
+aws s3 cp "s3://<the bucket>/long-run/$LRID/" . --recursive
+sha256sum -c long-72h.tgz.sha256 && tar -xzf long-72h.tgz
+uv run meridian snapshot verify data/datasets/snapshots/*/
+```
+
+**Then end it and its deadline:**
+
+```bash
+aws ec2 terminate-instances --instance-ids "$LRID"
+aws scheduler delete-schedule --name "$LR-$LRID"
+aws iam delete-role-policy --role-name "$LR-deadline" --policy-name terminate-one
+aws iam delete-role --role-name "$LR-deadline"
+```
+
+If the copy cannot be verified, the host is still there to try again, until the deadline ends it. Afterwards, `aws ec2 describe-instances --filters Name=tag:Name,Values=$LR` should list it as `terminated`, and `aws ec2 describe-volumes --filters Name=tag:Name,Values=$LR` should list nothing.

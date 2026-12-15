@@ -26,6 +26,7 @@ Pure where it decides anything, so ``tests/unit/test_long_run_watch.py`` pins it
 
 from __future__ import annotations
 
+import os
 import platform
 import re
 from collections.abc import Callable
@@ -78,6 +79,18 @@ def mount_source(mounts: str, path: Path) -> str | None:
         if inside and len(point) > best:
             best, source = len(point), parts[0]
     return source
+
+
+def named_device(source: str, sysfs_link: str | None) -> str:
+    """The disk behind ``/dev/root``, the name a kernel mounting root gives it.
+
+    A kernel that mounts root itself, with no initramfs, lists it in
+    ``/proc/mounts`` as ``/dev/root``: Ubuntu's cloud images and Raspberry Pi
+    OS both do. The block device's entry under ``/sys/dev/block`` names it.
+    """
+    if source != "/dev/root" or not sysfs_link:
+        return source
+    return f"/dev/root ({Path(sysfs_link).name})"
 
 
 def database_disk(source: str | None, machine: str) -> Check:
@@ -179,6 +192,8 @@ def preflight(
     root = answer(["docker", "info", "--format", "{{.DockerRootDir}}"])
     mounts = _read("/proc/mounts")
     source = mount_source(mounts, Path(root)) if root and mounts else None
+    if source == "/dev/root" and root:
+        source = named_device(source, _block_link(Path(root)))
     if source and source.startswith("/dev/mapper/"):
         # An encrypted or logical volume: the disk is what lies beneath it.
         beneath = answer(["lsblk", "-s", "-n", "-l", "-o", "NAME", source])
@@ -200,6 +215,16 @@ def preflight(
         metrics_token(token),
         fresh(out),
     ]
+
+
+def _block_link(path: Path) -> str | None:
+    """Where ``/sys/dev/block/<major>:<minor>`` for ``path``'s filesystem points."""
+    try:
+        device = path.stat().st_dev
+        entry = Path(f"/sys/dev/block/{os.major(device)}:{os.minor(device)}")
+        return str(entry.readlink())
+    except OSError:
+        return None
 
 
 def _read(path: str) -> str | None:

@@ -41,10 +41,19 @@ __all__ = ["blocking", "changed", "next_revision", "reopens", "unchanged"]
 
 
 def reopens(latest: LatestDecision | None) -> bool:
-    """Whether a pass with this latest decision is decided again."""
+    """Whether a pass with this latest decision is decided again.
+
+    Work taken back because the station was offline, or because its owner
+    declared it away (D-385), is the platform's to give again. Declined work is
+    the station's answer, and stands.
+    """
     if latest is None or latest.decision == "skipped":
         return True
-    return latest.state == "revoked" and latest.revoked_reason == "offline"
+    return latest.state == "revoked" and latest.revoked_reason in REOPENING
+
+
+REOPENING = frozenset({"offline", "maintenance"})
+"""Revocation reasons that hand a pass back to the scheduler."""
 
 
 def next_revision(latest: LatestDecision | None) -> int:

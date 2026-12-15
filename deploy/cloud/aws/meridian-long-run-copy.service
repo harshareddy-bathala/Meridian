@@ -1,0 +1,17 @@
+# Copy the 72-hour run's record off its host before the deadline (D-400).
+#
+# Started by the timer the runbook writes for the run's last day; the script
+# itself waits for the run to exit. Installed by deploy/cloud/aws/README.md
+# § A host for the 72-hour run, which writes /etc/meridian/long-run-copy.env
+# with MERIDIAN_OFFSITE_BUCKET.
+
+[Unit]
+Description=Copy the 72-hour run's record off before the host's deadline
+Wants=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/meridian/long-run-copy.env
+ExecStart=/usr/local/sbin/meridian-long-run-copy
+TimeoutStartSec=6h
