@@ -13,8 +13,10 @@
 # The page and the assets it names are warmed too, and are not listed here, and
 # so is every file of every package /api/v1/datasets lists, which the data page
 # links to rather than fetches (D-369), and the detail of every scene
-# /api/v1/imagery lists, which the viewer opens (D-376). A scene's files are
-# never warmed: the front never keeps them.
+# /api/v1/imagery lists, which the viewer opens (D-376). The changes page
+# reads every page of /api/v1/imagery?limit=200, so that route is followed
+# through `next_cursor` too, and the detail of each scene on every page is
+# warmed. A scene's files are never warmed: the front never keeps them.
 
 /api/v1/stations?limit=200
 /api/v1/reliability
@@ -37,6 +39,7 @@
 /api/v1/results?limit=50
 /api/v1/areas
 /api/v1/imagery
+/api/v1/imagery?limit=200
 /api/v1/imagery?area={area}&source_class=high_resolution&limit=1
 /api/v1/imagery?area={area}&source_class=older_record&limit=1
 /api/v1/imagery?area={area}&source_class=daily_wide&limit=1

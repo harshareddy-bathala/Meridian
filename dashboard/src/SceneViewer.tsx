@@ -7,13 +7,13 @@ import {
   citationHref,
   cloudLabel,
   downloads,
-  fetchScene,
   type SceneDetail,
   type SceneMarker,
   type SceneRead,
   SIMULATED_KIND,
   sourceLine,
 } from "./imagery";
+import { fetchScene } from "./imageryFetch";
 import type { Route } from "./route";
 import { SceneMap, type TileStatus } from "./SceneMap";
 import { SimBadge } from "./SimBadge";

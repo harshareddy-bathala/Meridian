@@ -12,7 +12,6 @@
 // refused as it is decoded: a marker that cites nothing is not one the page
 // may show.
 
-import { getJson, type Fetcher } from "./api";
 import {
   asBoolean,
   asNumber,
@@ -54,6 +53,8 @@ export interface ImageryScene {
 }
 
 export type ImageryRead = { scenes: ImageryScene[] } | { notYetComputed: string };
+/** One page of the listing, with the cursor to the next page. */
+export type ImageryPage = { scenes: ImageryScene[]; nextCursor: string | null } | { notYetComputed: string };
 
 export interface Citation {
   sourceId: string;
@@ -161,13 +162,24 @@ function decodeScene(value: unknown, path: string): ImageryScene {
 }
 
 export function decodeImagery(body: unknown): ImageryRead {
+  const page = decodeImageryPage(body);
+  return "scenes" in page ? { scenes: page.scenes } : page;
+}
+
+/** One page of the listing, with the cursor to the next page, if there is one. */
+export function decodeImageryPage(body: unknown): ImageryPage {
   const path = "imagery";
   const fields = asObject(body, path);
   if (fields.status === "not_yet_computed") {
     return { notYetComputed: asString(fields, "reason", path) };
   }
+  const cursor = fields.next_cursor;
+  if (cursor !== null && cursor !== undefined && typeof cursor !== "string") {
+    throw new DecodeError(`${path}.next_cursor`, "a string or null");
+  }
   return {
     scenes: list(fields, "items", path).map((one, index) => decodeScene(one, `${path}.items[${String(index)}]`)),
+    nextCursor: cursor ?? null,
   };
 }
 
@@ -261,28 +273,6 @@ export function decodeSceneDetail(body: unknown): SceneRead {
   };
 }
 
-/** The gallery: the first page, newest acquisition first. */
-export async function fetchImagery(fetcher: Fetcher, signal: AbortSignal): Promise<ImageryRead> {
-  return decodeImagery(await getJson(fetcher, "/api/v1/imagery", "the published imagery", signal));
-}
-
-/**
- * An area's latest scene of each class, one request a class, so a daily view
- * published every day never crowds the sharper ones out. A class with no scene
- * yet is left out; a deployment that publishes no imagery says so.
- */
-export async function fetchAreaScenes(fetcher: Fetcher, areaId: number, signal: AbortSignal): Promise<ImageryRead> {
-  const reads = await Promise.all(
-    SOURCE_CLASSES.map(async (one) => {
-      const url = `/api/v1/imagery?area=${String(areaId)}&source_class=${one}&limit=1`;
-      return decodeImagery(await getJson(fetcher, url, "the area's imagery", signal));
-    }),
-  );
-  const closed = reads.find((one) => "notYetComputed" in one);
-  if (closed !== undefined) return closed;
-  return { scenes: reads.flatMap((one) => ("scenes" in one ? one.scenes : [])) };
-}
-
 /** How long a scene counts as newly published on the changes page. */
 export const NEW_FOR_DAYS = 7;
 
@@ -292,12 +282,6 @@ export function newlyPublished(scenes: ImageryScene[], now: Date, days: number =
   return scenes
     .filter((one) => Date.parse(one.publishedAt) >= since)
     .sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt));
-}
-
-/** One scene. Not in the routes file: the warmer reads each from the listing. */
-export async function fetchScene(fetcher: Fetcher, hash: string, signal: AbortSignal): Promise<SceneRead> {
-  const url = `/api/v1/imagery/${encodeURIComponent(hash)}`;
-  return decodeSceneDetail(await getJson(fetcher, url, "the scene", signal));
 }
 
 /** The cloud over the area's box, in words; a source that states none says so. */

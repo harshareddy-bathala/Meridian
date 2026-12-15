@@ -19,7 +19,7 @@ import { fetchConditions } from "./conditions";
 import { fetchCriteria } from "./criteria";
 import { fetchDatasets } from "./datasets";
 import { fetchEvents } from "./events";
-import { fetchAreaScenes, fetchImagery } from "./imagery";
+import { fetchAreaScenes, fetchEveryScene, fetchImagery } from "./imageryFetch";
 import { fetchInsights } from "./insights";
 import { fetchLosses } from "./losses";
 import { fetchOpenWarnings } from "./networkWarnings";
@@ -83,6 +83,7 @@ async function requests(): Promise<string[]> {
     // A scene's detail is warmed from this listing, as a package's files are
     // from the datasets', so fetchScene is not one of these (D-376).
     fetchImagery(fetcher, signal),
+    fetchEveryScene(fetcher, signal),
     fetchAreaScenes(fetcher, AREA_ID, signal),
     fetchWeekly(fetcher, signal),
     fetchCriteria(fetcher, signal),

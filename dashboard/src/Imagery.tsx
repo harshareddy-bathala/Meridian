@@ -1,8 +1,6 @@
 import { formatAge, formatMinute } from "./format";
 import {
   cloudLabel,
-  fetchAreaScenes,
-  fetchImagery,
   type ImageryRead,
   type ImageryScene,
   NEW_FOR_DAYS,
@@ -10,6 +8,7 @@ import {
   SIMULATED_KIND,
   sourceLine,
 } from "./imagery";
+import { fetchAreaScenes, fetchEveryScene, fetchImagery } from "./imageryFetch";
 import type { Route } from "./route";
 import { Viewer } from "./SceneViewer";
 import { SimBadge } from "./SimBadge";
@@ -197,7 +196,7 @@ export function AreaImagery({ areaId }: { areaId: number }) {
 
 /** Scenes published this week, read for the changes page. */
 export function ImageryChanges() {
-  const read = usePolled("imagery", fetchImagery, IMAGERY_REFRESH_MS);
+  const read = usePolled("imagery-every", fetchEveryScene, IMAGERY_REFRESH_MS);
   const now = useNow(60_000);
   if (read.value === null) {
     return read.error === null ? <p className="dim">Loading the published imagery…</p> : <p role="alert">{read.error}</p>;

@@ -67,6 +67,12 @@ AREAS = "/api/v1/areas"
 IMAGERY = "/api/v1/imagery"
 """The published scenes. The viewer opens a scene's detail from the gallery,
 so each listed scene's is warmed from this answer."""
+EVERY_SCENE = "/api/v1/imagery?limit=200"
+"""Every published scene, page after page, as the changes page reads them: the
+listing is ordered by acquisition, so a scene published today can be on any
+page. Each page is warmed, and the detail of each scene on it."""
+SCENE_PAGES = 25
+"""The dashboard's MOST_PAGES for the changes page."""
 DATASETS = "/api/v1/datasets"
 """The published evidence packages. Their files are links on the data page, not
 requests a view makes, so they are not in the routes file: they are read from
@@ -222,6 +228,23 @@ def scene_details(body: bytes) -> list[str]:
     ]
 
 
+def every_scene(fetch: Fetch) -> list[Answer]:
+    """Every page of the listing, following ``next_cursor`` as the changes page."""
+    answers: list[Answer] = []
+    path: str | None = EVERY_SCENE
+    for _ in range(SCENE_PAGES):
+        if path is None:
+            break
+        answer = fetch(path)
+        answers.append(answer)
+        if answer.status != 200:
+            break
+        page = json.loads(answer.body)
+        cursor = page.get("next_cursor") if isinstance(page, dict) else None
+        path = f"{EVERY_SCENE}&cursor={query_value(cursor)}" if cursor else None
+    return answers
+
+
 def station_ids(fetch: Fetch, first: str = DIRECTORY) -> tuple[list[str], list[Answer]]:
     """Every station in the directory, following ``next_cursor`` as the dashboard."""
     ids: list[str] = []
@@ -259,6 +282,7 @@ def warm(fetch: Fetch, routes: Iterable[str]) -> Round:
     result.stations = len(ids)
     routes = list(routes)
     areas: list[str] = []
+    details: list[str] = []  # each scene's detail, asked once, after the routes
     named = any(AREA in route for route in routes)
     if named:
         # Asked once, for its ids and for its own copy.
@@ -274,12 +298,21 @@ def warm(fetch: Fetch, routes: Iterable[str]) -> Round:
         if AREA in route:
             result.answers.extend(fetch(route.replace(AREA, one)) for one in areas)
             continue
+        if route == EVERY_SCENE:
+            pages = every_scene(fetch)
+            result.answers.extend(pages)
+            for page in pages:
+                if page.status == 200:
+                    details.extend(scene_details(page.body))
+            continue
         answer = fetch(route)
         result.answers.append(answer)
         if route == DATASETS and answer.status == 200:
             result.answers.extend(fetch(path) for path in dataset_files(answer.body))
         if route == IMAGERY and answer.status == 200:
-            result.answers.extend(fetch(path) for path in scene_details(answer.body))
+            details.extend(scene_details(answer.body))
+    for path in dict.fromkeys(details):
+        result.answers.append(fetch(path))
     return result
 
 

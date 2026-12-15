@@ -8,9 +8,6 @@ import {
   decodeImagery,
   decodeSceneDetail,
   downloads,
-  fetchAreaScenes,
-  fetchImagery,
-  fetchScene,
   formatLat,
   formatLon,
   newlyPublished,
@@ -47,23 +44,6 @@ describe("the imagery listing", () => {
     );
   });
 
-  it("asks the platform's own origin, at the address the front keeps", async () => {
-    const asked: string[] = [];
-    const fetcher = (url: string) => {
-      asked.push(url);
-      return Promise.resolve(new Response(JSON.stringify(imageryBody)));
-    };
-    await fetchImagery(fetcher, new AbortController().signal);
-    await fetchScene(
-      (url) => {
-        asked.push(url);
-        return Promise.resolve(new Response(JSON.stringify(sceneBody())));
-      },
-      HASH,
-      new AbortController().signal,
-    );
-    expect(asked).toEqual(["/api/v1/imagery", `/api/v1/imagery/${HASH}`]);
-  });
 });
 
 describe("one scene", () => {
@@ -152,34 +132,6 @@ describe("the scene's graticule", () => {
   it("keeps a line on the box's edge, as the picture does", () => {
     const lines = sceneGraticule([77.5804, 12.9601, 77.6003, 12.9799]);
     expect(lines.map((one) => one.value)).toEqual([12.97, 77.59, 77.6]);
-  });
-});
-
-describe("an area's imagery", () => {
-  it("asks for the latest scene of each class, and keeps the ones there are", async () => {
-    const asked: string[] = [];
-    const fetcher = (url: string) => {
-      asked.push(url);
-      const items = url.includes("daily_wide") ? [] : [sceneItem({ hash: url.includes("older") ? "b".repeat(12) : HASH })];
-      return Promise.resolve(new Response(JSON.stringify({ status: "computed", items, next_cursor: null })));
-    };
-    const read = await fetchAreaScenes(fetcher, 3, new AbortController().signal);
-    expect(asked).toEqual([
-      "/api/v1/imagery?area=3&source_class=high_resolution&limit=1",
-      "/api/v1/imagery?area=3&source_class=older_record&limit=1",
-      "/api/v1/imagery?area=3&source_class=daily_wide&limit=1",
-    ]);
-    expect("scenes" in read && read.scenes.map((one) => one.hash)).toEqual([HASH, "b".repeat(12)]);
-  });
-
-  it("says nothing is published when the platform says so", async () => {
-    const closed = { status: "not_yet_computed", reason: "No open imagery is published yet." };
-    const read = await fetchAreaScenes(
-      () => Promise.resolve(new Response(JSON.stringify(closed))),
-      3,
-      new AbortController().signal,
-    );
-    expect(read).toEqual({ notYetComputed: "No open imagery is published yet." });
   });
 });
 

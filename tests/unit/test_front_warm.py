@@ -310,6 +310,31 @@ def test_every_listed_scene_has_its_detail_warmed_and_none_of_its_files(
     assert not any(path.startswith("/imagery/") for path in asked)
 
 
+def test_every_page_of_the_listing_is_warmed_with_each_scenes_detail(
+    warm: ModuleType,
+) -> None:
+    bodies = _site(warm)
+
+    def page(name: str, cursor: str | None) -> bytes:
+        body = {"status": "computed", "items": [{"hash": name}], "next_cursor": cursor}
+        return json.dumps(body).encode()
+
+    bodies[warm.IMAGERY] = page("0123456789ab", "two")
+    bodies[warm.EVERY_SCENE] = page("0123456789ab", "two")
+    bodies[f"{warm.EVERY_SCENE}&cursor=two"] = page("ba9876543210", None)
+    asked: list[str] = []
+
+    def fetch(path: str) -> object:
+        asked.append(path)
+        return warm.Answer(path, 200, "MISS", bodies.get(path, b"{}"))
+
+    warm.warm(fetch, [warm.DIRECTORY, warm.IMAGERY, warm.EVERY_SCENE])
+
+    assert f"{warm.EVERY_SCENE}&cursor=two" in asked
+    assert asked.count("/api/v1/imagery/0123456789ab") == 1
+    assert "/api/v1/imagery/ba9876543210" in asked, "a scene on the second page"
+
+
 def test_nothing_published_names_no_area_and_no_scene(warm: ModuleType) -> None:
     not_yet = json.dumps({"status": "not_yet_computed", "reason": "none"}).encode()
 
