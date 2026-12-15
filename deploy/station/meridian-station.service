@@ -1,8 +1,8 @@
 # Station host only. See docs/OPERATIONS.md under Station reception.
 [Unit]
 Description=Meridian receive-only station
-# Capture windows and the heartbeat's listening claim read the wall clock. A Pi
-# has no real-time clock, so wait for synchronisation before the first pass.
+# Capture windows and the heartbeat's listening claim read the wall clock. Wait
+# for synchronisation even on boards with a real-time clock.
 # time-sync.target waits only if systemd-time-wait-sync (or chrony's
 # equivalent) is enabled; the runbook enables it.
 Wants=time-sync.target

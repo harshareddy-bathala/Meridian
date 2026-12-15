@@ -270,23 +270,28 @@ Run the following from the repository root on the **station host**. Install
 Python 3.11 with venv support, `rtl_sdr` and SatDump 2 separately. Use a system
 Python accessible outside home directories.
 
-Three things on the host stand between the service and the dongle. First, keep
-the kernel's DVB-T driver off it: that driver claims an RTL2832U at plug-in, and
-`rtl_sdr` then fails with `usb_claim_interface error -6`. Second, the unit runs
-in `plugdev`, which the `rtl-sdr` package's udev rules give the device to. The
-group must exist, or the unit will not start. Third, the unit waits for
-`time-sync.target`, which holds only while a wait service is enabled. A Pi has no
-real-time clock, and a pass started on the wrong time is a pass missed.
+On a dedicated RTL-SDR station, keep the kernel's DVB-T driver from claiming
+the dongle. The blacklist affects other TV receivers using the same modules.
+If the driver is already in use, stop its consumer or reboot after installing
+the blacklist. Check that the host's udev rules give the device to `plugdev`.
+The group must exist for the service to start.
+
+Wait for clock synchronisation before the first capture. A [Pi 5 real-time
+clock](https://www.raspberrypi.com/documentation/computers/raspberry-pi.html#real-time-clock-rtc)
+can keep time across power loss with a backup battery. Verify the network time
+service on the host as well. The example uses systemd-timesyncd. On a chrony
+host use its wait service instead.
 
 ```bash
 sudo install -m 0644 deploy/station/blacklist-rtlsdr.conf /etc/modprobe.d/
-sudo modprobe -r dvb_usb_rtl28xxu 2>/dev/null || true   # or reboot
+sudo modprobe -r dvb_usb_rtl28xxu   # if loaded and idle
 getent group plugdev || sudo groupadd --system plugdev
-sudo systemctl enable systemd-time-wait-sync.service    # with systemd-timesyncd; chrony has its own
+sudo systemctl enable --now systemd-time-wait-sync.service
+timedatectl show --property=NTPSynchronized
 ```
 
 ```bash
-sudo useradd --system --user-group --home-dir /var/lib/meridian-station --shell /usr/sbin/nologin meridian-station
+sudo useradd --system --user-group --groups plugdev --home-dir /var/lib/meridian-station --shell /usr/sbin/nologin meridian-station
 sudo install -d -m 0700 -o meridian-station -g meridian-station /var/lib/meridian-station
 sudo python3.11 -m venv /opt/meridian-station
 sudo /opt/meridian-station/bin/python -m pip install ./client
@@ -299,24 +304,30 @@ sudo systemctl daemon-reload
 
 These are first-install commands. Preserve existing configuration on upgrades.
 Set `station.base_url` to the platform. Check the unit's `PATH` for both
-external programs. Check the dongle as the service account, which must find it
-and must not print `usb_claim_interface error`:
+external programs. For an existing account, run
+`sudo usermod -aG plugdev meridian-station` so manual checks and the unit have
+the same device access. Keep credentials under the service account's state
+directory.
+
+With the service stopped, check USB access and sample flow as the service
+account. Stop the test with Ctrl+C after a few seconds. Investigate any
+`usb_claim_interface error` or sustained sample loss before enabling the unit.
 
 ```bash
-sudo -u meridian-station rtl_test -t
+sudo -u meridian-station rtl_test -s 1024000
 ```
 
-**Two checks only the real hardware can make**, before the first live pass:
-- **The DC spike.** The receiver tunes to the assignment's centre frequency, so
-  the LRPT carrier sits on the RTL-SDR's DC spike. Record one pass, look at its
-  spectrum, and decide whether SatDump's DC blocking for this pipeline is
-  enough or the receiver should tune with an offset. Record the choice in
-  `docs/DECISIONS.md`.
-- **SatDump's own words.** The wrapper calls the `meteor_m2-x_lrpt` pipeline on
-  a `baseband` input with `--samplerate` and `--baseband_format`. Check each name
-  against the installed SatDump's help. The stand-in used in tests cannot catch a
-  renamed flag. Keep credentials under the service account's state directory.
-Run the offline replay below as that account before starting the service.
+The [`rtl_test -t` benchmark](https://manpages.debian.org/testing/rtl-sdr/rtl_test.1.en.html)
+is specific to Elonics E4000 tuners. Use the sample stream check above for
+other tuners.
+
+Before commissioning, check the installed SatDump pipeline's help for
+`meteor_m2-x_lrpt`, `baseband`, `--samplerate` and `--baseband_format cu8`.
+Run the offline replay below as the service account. Inspect the spectrum of a
+recorded pass for a spike at the centre frequency. Compare the same recording
+with and without DC blocking if the installed offline pipeline supports it.
+Record the result in `docs/DECISIONS.md` before changing the decoder defaults.
+The receiver tunes to the assignment frequency and applies no offset.
 
 The example uses automatic gain. The assignment supplies the frequency.
 At 1,024,000 complex samples/s a 900-second capture writes 1,843,200,000 bytes
