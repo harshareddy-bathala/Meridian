@@ -7383,6 +7383,8 @@ Stage 39's owner page needs to know who may read a station in full and declare i
 
 *Rejected: a bearer token in `localStorage`.* Any script that runs on the page can read it, and the page is a dashboard of third-party map tiles.
 
+- **Rate-limited by caller**: sixty owner requests at once, then one a second, and sign-in five at once, then one a minute (D-202's buckets, read before routing). Guessing a 256-bit key is hopeless at any rate. The sign-in bucket bounds what each wrong guess costs, a key lookup.
+
 *Rejected: a sliding session.* A cookie lifted from a shared machine would then last as long as someone kept using it.
 
 ---
@@ -7396,6 +7398,37 @@ Stage 39's owner page needs to know who may read a station in full and declare i
 - **No public rounding.** `GET /owner/v1/station` gives the position at the precision the station registered with, the `location_precision_decimals` the public pages round it to (D-082), and the client's latest heartbeat: its state, what it is listening to and its clock offset. `GET /owner/v1/station/assignments` gives every decision whose window has not closed, to the second, where the public schedule widens windows to whole minutes (D-093). An owner planning around a pass needs the window the station was actually given.
 - **Every answer is `no-store`**, as D-382 requires.
 - Diagnoses in full, the receive chain's record, the owner's reports, received images and the receptions export follow on the same rules.
+
+---
+
+## D-384 — An owner declares when their station will be away, and the scheduler gives it nothing in that time
+
+**2026-12-15 · accepted** · *`deploy/migrations/sql/0033_owners.sql` (`maintenance_windows`); `meridian/store/maintenance.py`; `meridian/scheduler/{candidates,run}.py`; `meridian/api/owner/maintenance.py`; `tests/integration/test_schedule_run.py`, `tests/integration/test_owner_sessions.py`; Stage 39. Applies D-165, D-171 and D-175.*
+
+An owner knows their station will be away before it goes: a mast coming down, a dish being re-pointed, a week of travel with the Pi unplugged. Without a way to say so, the scheduler spends passes on a station that will not be there. Reliability then has to work out afterwards, from silence, what the owner could have said beforehand.
+
+**Decision.**
+- **`POST /owner/v1/station/maintenance`** takes `starts_at` and `ends_at`, both with an offset. `GET` lists the windows still standing, and `DELETE …/{id}` withdraws one. Declaring and withdrawing are changes, so each needs the owner header as well as the session (D-382). A window is the session's station's alone, and another owner's id answers `not_found`.
+- **Bounds, refused in words before the database's checks:** the window must end after it starts, must not already be over, may last at most fourteen days and may start at most ninety days ahead. Longer than a fortnight is a station leaving the network, which is an operator's revocation, not an owner's window. Further ahead than three months, plans change before the window comes.
+- **A pass that touches a standing window is left undecided**, as a pass behind the declared horizon is (D-175). It is not skipped, because a skip is final (D-165). A window withdrawn before the pass gives it back to the next round. The round reports these passes as `passes_in_declared_maintenance`.
+- **Withdrawn, never deleted.** A window keeps its `withdrawn_at` and the key that declared it, so a schedule made while it stood can still be explained.
+- **Nothing public.** Windows are on the owner surface only. The public pages show the station's outcomes, which D-385 keeps honest.
+
+---
+
+## D-385 — A window declared over work already given takes that work back, and an owner's absence is never the station's miss
+
+**2026-12-15 · accepted** · *`deploy/migrations/sql/0033_owners.sql` (the `maintenance` reason); `meridian/store/{maintenance,revocations}.py`; `meridian/scheduler/reissue.py`; `tests/integration/test_schedule_run.py`; Stage 39. Follows D-384. Applies D-171 and CLAUDE.md rule 7.*
+
+A window declared tomorrow for next week covers passes the scheduler has already handed out. Left alone, the station holds them, and the passes it misses read as the station's misses.
+
+**Decision.**
+- **Declaring a window revokes the station's scheduled work in it that has not yet begun**, in the same transaction as the window. The revocation reason is `maintenance`, a third alongside `declined` and `offline`, so an owner's absence is never mistaken for a station that stopped. Work already under way is the station's, and is classified as whatever it turns out to be.
+- **A revoked assignment is never the station's work** (D-171), so the classifier needs no new rule. A pass whose only assignment was taken back for maintenance has no report and is `station_unavailable`, never `confirmed_miss` or `station_not_confirmed_listening`. Absence is not a miss, and here the owner said in advance that it would be absent.
+- **A station naming such an assignment does not get it back.** `reinstate_named` restores offline and declined work a station still holds, but not work taken back for maintenance. The owner said the station would be away, and a heartbeat sent before the client heard of the window must not overrule them.
+- **The pass goes back to the scheduler.** `reopens` treats a `maintenance` revocation as it treats `offline`, so the pass is decided again. While the window stands, D-384 leaves it undecided. Once the window is withdrawn, the next round can schedule it as a new revision.
+
+*Rejected: a new outcome class, `owner_maintenance`.* It would add a label to every dataset and report vocabulary, and change no figure: a revoked pass is already outside the station's denominator. The reason on the revocation keeps the distinction where someone investigating will look for it.
 
 ---
 
@@ -7804,6 +7837,8 @@ All four questions carried from `MSP-SPEC.md` §9 are now resolved.
 | D-381 owner keys, hashed, bound to one station | `deploy/migrations/sql/0033_owners.sql`; `platform/src/meridian/store/owner_keys.py`; `platform/src/meridian/{cli_owner,cli}.py`; `tests/integration/test_store_owner_keys.py` |
 | D-382 owner sign-in on its own surface | `platform/src/meridian/store/owner_sessions.py`; `platform/src/meridian/api/owner/{errors,sessions}.py`; `platform/src/meridian/api/models/owner.py`; `platform/src/meridian/api/app.py`; `tests/integration/test_owner_sessions.py` |
 | D-383 owner reads, from the session's station | `platform/src/meridian/api/owner/station.py`; `platform/src/meridian/api/models/owner.py`; `tests/integration/test_owner_sessions.py` |
+| D-384 maintenance windows, left undecided by the scheduler | `deploy/migrations/sql/0033_owners.sql`; `platform/src/meridian/store/maintenance.py`; `platform/src/meridian/scheduler/{candidates,run}.py`; `platform/src/meridian/api/owner/maintenance.py`; `tests/integration/test_schedule_run.py`; `tests/integration/test_owner_sessions.py` |
+| D-385 a window takes back held work, never the station's miss | `platform/src/meridian/store/{maintenance,revocations}.py`; `platform/src/meridian/scheduler/reissue.py`; `tests/integration/test_schedule_run.py` |
 
 **On the joint review.** `MSP-SPEC.md` required a joint review by all three team members before Phase 1 implementation began. That review did not take place as a meeting. D-012 through D-022 were written instead: every gap the review would have been convened to find is recorded above with its reasoning and its rejected alternative, and the specification is frozen at 0.1 by that written record.
 
