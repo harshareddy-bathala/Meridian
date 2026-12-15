@@ -524,6 +524,8 @@ O-1 is closed. The `products` table is designed against this at Stage 19, when a
 
 *Amended by D-176.* The table is built at Stage 19 as a manifest of what a station holds, named by its decoder. The transfer is still undefined, and waits for an object store and an MSP 0.4 decision.
 
+*Amended by D-392.* MSP 0.4 defines the transfer as a raw PUT of one declared product to the platform itself, not a pre-signed URL to object storage: no external service may sit between a station and the record of what it received.
+
 ---
 
 ## D-030 — O-2 resolved: polling, for all of MSP 0.x
@@ -4949,7 +4951,7 @@ D-029 settled that products, when they travel, travel by pre-signed PUT, and tha
 
 **Retention.** Rows are kept as long as the observation they belong to. The bytes live on the station, under its cap. D-135's open question about how long a station retains its data covers them once transfer exists.
 
-*Deferred: the transfer itself.* It needs an object store in the deployment, a pre-signed URL in MSP (a 0.4 decision), and a consumer that reads the bytes. Stage 30 is the first, and it needs only the hash.
+*Deferred: the transfer itself.* It needs an object store in the deployment, a pre-signed URL in MSP (a 0.4 decision), and a consumer that reads the bytes. Stage 30 is the first, and it needs only the hash. *Closed by D-392 (Stage 40):* the platform is the store, and the transfer is MSP 0.4's `PUT /msp/v0/products/<sha256>`.
 
 ---
 
@@ -7402,6 +7404,50 @@ D-023 makes `register` idempotent on the wire. A command is idempotent only if i
 
 *Rejected: sending with existing credentials and no `--rotate`, relying on the platform's recovery window.* Inside the window this rotates a working token for no reason. Outside it, it is refused as an invalid invite, an error that says nothing to an operator who only ran the command twice.
 
+
+---
+
+## D-392 — A station sends a declared product's bytes to the platform itself, by its hash (MSP 0.4)
+
+**2026-12-15 · proposed** · *`docs/MSP-SPEC.md` §4.5, §6, §8; `meridian/api/msp/products.py`; `meridian/observations/received_products.py`; `meridian/store/product_blobs.py`; migration 0034; `deploy/docker-compose.yml`, `deploy/Dockerfile`, `deploy/front/nginx.conf`; Stage 40. Amends D-029's direction and closes D-176's deferral.*
+
+Stage 40's gate puts a station's image on the Imagery page. On the cloud tier (D-129) the platform cannot read a station's disk, so the bytes have to travel. D-029 settled long ago that they would never travel inside an observation: the arithmetic of a 256 KiB body against a megabyte image has not changed. It expected a pre-signed PUT to object storage. D-176 deferred the transfer until an object store and an MSP 0.4 decision existed.
+
+**Decision.** MSP 0.4 adds one optional endpoint, `PUT /msp/v0/products/<sha256>`, whose body is one product's raw bytes.
+- **The platform is the store.** The bytes are kept content-addressed on a volume of its own, `<dir>/<aa>/<sha256>`, and `product_blobs` records that it holds them, one row per hash, labelled simulated from the sender's declaration (rule 5). No object store is on the path. CLAUDE.md's independence test and D-130 forbid an external service between a station and the record of what it received, and the single-machine deployment has none to offer.
+- **Only what this station declared.** A `products` row with that hash on one of the station's own observations is the permission. A product another station declared is answered as one nobody declared, `unknown_product`, so a token says nothing about other stations' holdings.
+- **Exactly the declared bytes.** The body must be the declared `size_bytes` long, reading stops at that size, and it must hash to the path's sha256. Anything else keeps nothing: `malformed` for the size, a new `hash_mismatch` for the content. The bytes are streamed to a temporary file beside the store, synced, and renamed into place only after the check. So a file under a hash's name is always complete and always that hash.
+- **A resend is a no-op**, answered `200` with the first acknowledgement's body and without reading the body, where the first was `201`. The name is the content, so there is nothing to supersede.
+- **No connection is held while bytes arrive.** The token and the declaration are checked in one short transaction before the body is read, and the holding is recorded in a second one after it is on disk. A slow uplink never holds a pool connection for minutes.
+- **Limits are the protocol's.** 64 MiB per product (§6), well above an LRPT pass's image and frames and below Cloudflare's request cap. Per token, thirty uploads at once and then one every four seconds. The front streams the body to the API unbuffered, since its `/tmp` is memory.
+
+**Not in this decision.** Nothing serves the bytes: not MSP, not `/api/v1` (D-093). Stage 40's imagery step reads them from the volume. How long they are kept stays D-135's open question. The volume is not in the nightly dump. It is listed in OPERATIONS beside the ingest raw store as data the database backup does not cover.
+
+*Rejected: the pre-signed URL D-029 expected, issued by the platform for its own endpoint.* It adds a round trip and a signing key, and protects nothing the bearer token does not already protect. If object storage is ever added, the platform can answer this same request with a redirect, and no station changes.
+
+*Rejected: base64 inside the observation, or a multipart observation.* This is D-029's arithmetic, unchanged. It would size every request buffer in the system for the largest artefact any station might produce.
+
+*Rejected: accepting any bytes and recording their hash.* The platform would then hold files nobody declared, from any station, under whatever name the bytes hash to. A declaration first means every file traces to a reception.
+
+---
+
+## D-393 — The reference client sends a product once its observation is acknowledged, one per tick, only when its file says so
+
+**2026-12-15 · proposed** · *`meridian_client/product_uploads.py`; `observation_submission.py`; `station_loop.py`; `station_config.py` (`[products] upload`); `transport.py` (`put_product`, MSP 0.4); `tests/unit/test_product_uploads.py`; Stage 40. Applies D-129 and D-392.*
+
+D-392 lets a station send a declared product. This is when and how the reference client does it.
+
+**Decision.**
+- **Off unless the station's file says `[products] upload = true`.** The uplink is the owner's, and a station on a metered link may want its products kept at home. A station that does not send them loses nothing it had before: its products stay declared as held by the station (D-176).
+- **Queued when the observation that declared it is acknowledged**, before that observation leaves the outbox. The platform permits an upload only for a product it has on record, and the acknowledgement is the moment that record exists. Sending earlier would only be refused. The queue is a directory of empty files named by hash, synced, so a restart loses nothing and queueing twice is queueing once.
+- **One product per tick, oldest first, after the heartbeat and the observations.** A product is megabytes. The heartbeat is the message that says the station is alive, and the observations are the record. Neither should wait behind a backlog of images. At the default 30 s cadence a day's products drain in minutes.
+- **What ends an entry:** an acknowledgement, either `201` or `200`; a refusal that cannot change, `unknown_product`, `hash_mismatch` or `malformed`, logged as an error; or the product leaving the store before it was sent, logged as a warning. Everything else, an outage, a `429` or a `5xx`, leaves it queued, which is D-129's resend.
+- **`unauthorized` stops the station**, as from any other request (D-024).
+- **MSP-Version 0.4.** The client now states the minor version it speaks. A 0.3 platform accepts it, because minors are additive (§7). It answers the upload `not_found`, and the entry waits.
+
+*Rejected: uploading from the reception executor, as soon as a product is kept.* The platform would refuse it, because the observation has not been sent yet. And the executor must never wait on the network (D-285).
+
+*Rejected: every queued product each tick.* A backlog after an outage would delay the next heartbeat by minutes, which the platform would read as a station that stopped listening.
 ---
 
 ## Open
@@ -7808,6 +7854,8 @@ All four questions carried from `MSP-SPEC.md` §9 are now resolved.
 | D-370 the station planner, and the batched coarse scan | `platform/src/meridian/api/public/{plan,plan_search,plan_model,models/plan,models/plan_model,surface}.py`; `platform/src/meridian/orbit/{pass_search,skyfield_service,range_rate}.py`; `platform/src/meridian/prediction/planner_file.py`; `platform/src/meridian/cli_model.py`; `platform/src/meridian/config.py`; `platform/src/meridian/api/rate_limits.py`; `platform/src/meridian/log_redaction.py`; `deploy/front/nginx.conf`; `deploy/{docker-compose.yml,.env.example}`; `dashboard/src/{Plan,plan,route,Nav,App,WaysIn}.ts(x)`; `dashboard/src/app.css`; `docs/{THREAT-MODEL,OPERATIONS}.md`; `tests/unit/{test_station_plan,test_pass_search,test_pass_windows_reference,test_public_privacy,test_front_config,test_log_redaction}.py`; `tests/integration/test_public_plan_endpoint.py`; `dashboard/src/plan.test.ts` |
 | D-390 a station registers from its own command | `client/src/meridian_client/{register_station,station_profile,station_config,station}.py`; `client/pyproject.toml`; `docs/OPERATIONS.md`; `tests/unit/{test_register_command,test_station_profile}.py` |
 | D-391 registering again is safe in every state | `client/src/meridian_client/{register_station,credentials}.py`; `tests/unit/{test_register_command,test_credentials}.py`; `tests/msp_conformance/test_register_command.py` |
+| D-392 a declared product's bytes sent to the platform itself, by hash (MSP 0.4) | `platform/src/meridian/api/msp/products.py`; `platform/src/meridian/observations/received_products.py`; `platform/src/meridian/store/product_blobs.py`; `deploy/migrations/sql/0034_product_transfer.sql`; `tests/msp_conformance/test_products_endpoint.py`, `tests/unit/test_received_products.py` |
+| D-393 the client sends a product once acknowledged, one per tick, when told to | `client/src/meridian_client/product_uploads.py`; `client/src/meridian_client/station_loop.py`; `client/src/meridian_client/station_config.py`; `tests/unit/test_product_uploads.py` |
 
 **On the joint review.** `MSP-SPEC.md` required a joint review by all three team members before Phase 1 implementation began. That review did not take place as a meeting. D-012 through D-022 were written instead: every gap the review would have been convened to find is recorded above with its reasoning and its rejected alternative, and the specification is frozen at 0.1 by that written record.
 
