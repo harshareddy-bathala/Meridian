@@ -43,7 +43,7 @@ describe("the imagery gallery", () => {
     expect(received).toBeGreaterThan(-1);
     expect(archive).toBeGreaterThan(received);
     expect(card).toBeGreaterThan(archive);
-    expect(markup.slice(received, archive)).toContain("have received no image yet");
+    expect(markup.slice(received, archive)).toContain("is published yet");
     expect(markup.slice(received, archive)).not.toContain("<img");
   });
 

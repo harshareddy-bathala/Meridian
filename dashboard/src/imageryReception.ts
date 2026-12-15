@@ -34,13 +34,16 @@ export interface ReceptionVerdict {
 
 export interface Reception {
   stationId: string;
-  observationId: number;
+  /** The pass the station was given: the same for every revision of it. */
+  assignmentId: string;
+  /** This revision's public id, `ob_` and twelve hex digits (D-027). */
+  observationId: string;
   revision: number;
   verdict: ReceptionVerdict | null;
   placement: Placement;
 }
 
-/** What the received section is, in a reader's words. */
+/** What the received section is, in a reader's words; also the viewer's label. */
 export const RECEIVED_KIND =
   "Pictures Meridian's own stations received, each placed from the orbit it was flown on and checked against a coastline map.";
 
@@ -53,7 +56,7 @@ function decodePlacement(value: unknown, path: string): Placement {
   if (fields.line_times !== "decoder") {
     throw new DecodeError(`${path}.line_times`, '"decoder"');
   }
-  return {
+  const placement = {
     verdict: asOneOf(fields, "verdict", PLACEMENT_VERDICTS, path),
     reason: asString(fields, "reason", path),
     matched: asNumber(fields, "matched", path),
@@ -64,6 +67,10 @@ function decodePlacement(value: unknown, path: string): Placement {
     decoderP95Km: nullableNumber(fields, "decoder_p95_km", path),
     elementSetEpoch: asString(fields, "element_set_epoch", path),
   };
+  if (placement.verdict === "consistent" && (placement.p95Km === null || placement.matched < 1)) {
+    throw new DecodeError(`${path}.verdict`, "a consistent placement with what it measured");
+  }
+  return placement;
 }
 
 function decodeVerdict(value: unknown, path: string): ReceptionVerdict | null {
@@ -76,17 +83,32 @@ function decodeVerdict(value: unknown, path: string): ReceptionVerdict | null {
   };
 }
 
+const OBSERVATION_ID = /^ob_[0-9a-f]{12}$/;
+const SCHEMA = { archive: "imagery-manifest-1", received: "imagery-manifest-2" } as const;
+
+/** A listed scene's placement: stated for a received scene, and only for one. */
+export function decodeListedPlacement(fields: Fields, received: boolean, path: string): PlacementVerdict | null {
+  if (received) return asOneOf(fields, "placement", PLACEMENT_VERDICTS, path);
+  if (fields.placement != null) throw new DecodeError(`${path}.placement`, "null for an archive scene");
+  return null;
+}
+
 /** A manifest's `reception`: present exactly when its class is `received`. */
 export function decodeReception(fields: Fields, received: boolean, path: string): Reception | null {
+  const schema = received ? SCHEMA.received : SCHEMA.archive;
+  if (fields.schema !== schema) throw new DecodeError(`${path}.schema`, `"${schema}"`);
   if (!received) {
     if ("reception" in fields) throw new DecodeError(`${path}.reception`, "absent from an archive scene");
     return null;
   }
   const reception = asObject(fields.reception, `${path}.reception`);
   const where = `${path}.reception`;
+  const observationId = asString(reception, "observation_id", where);
+  if (!OBSERVATION_ID.test(observationId)) throw new DecodeError(`${where}.observation_id`, "ob_ and 12 hex digits");
   return {
     stationId: asString(reception, "station_id", where),
-    observationId: asNumber(reception, "observation_id", where),
+    assignmentId: asString(reception, "assignment_id", where),
+    observationId,
     revision: asNumber(reception, "revision", where),
     verdict: decodeVerdict(reception.verdict, `${where}.verdict`),
     placement: decodePlacement(reception.placement, `${where}.placement`),

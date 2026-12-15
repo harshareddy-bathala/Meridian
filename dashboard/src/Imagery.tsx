@@ -106,8 +106,8 @@ export function Gallery({ read, now }: { read: ImageryRead; now: Date }) {
       <h3>Received by Meridian</h3>
       {received.length === 0 ? (
         <p className="dim">
-          Meridian&apos;s own stations have received no image yet. Pictures they receive will be shown here, apart from
-          the archive&apos;s.
+          No picture received by Meridian&apos;s own stations is published yet. Pictures they receive and can place
+          will be shown here, apart from the archive&apos;s.
         </p>
       ) : (
         <>

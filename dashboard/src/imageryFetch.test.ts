@@ -19,7 +19,7 @@ describe("the first page and one scene", () => {
       HASH,
       new AbortController().signal,
     );
-    expect(asked).toEqual(["/api/v1/imagery", `/api/v1/imagery/${HASH}`]);
+    expect(asked).toEqual(["/api/v1/imagery", "/api/v1/imagery?source_class=received", `/api/v1/imagery/${HASH}`]);
   });
 });
 

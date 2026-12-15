@@ -123,7 +123,8 @@ export const RECEIVED_HASH = "fedcba987654";
 export function reception(placement: Record<string, unknown> = {}, verdict?: unknown): Record<string, unknown> {
   return {
     station_id: "station-001",
-    observation_id: 812,
+    assignment_id: "as_812",
+    observation_id: "ob_4cd61f01748f",
     revision: 2,
     verdict: verdict === undefined ? { probability_usable: 0.91, route: "full", method: "verdict-1" } : verdict,
     placement: {

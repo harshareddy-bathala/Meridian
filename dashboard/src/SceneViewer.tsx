@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { RECEIVED_KIND } from "./imageryReception";
 import { PlacementWarning, ReceptionFacts } from "./SceneReception";
 
 import { formatSize } from "./datasets";
@@ -195,6 +196,17 @@ interface BodyProps {
   onTiles: (status: TileStatus) => void;
 }
 
+function sceneKind(scene: SceneDetail): string {
+  if (scene.simulated) return SIMULATED_KIND;
+  return scene.manifest.reception === null ? ARCHIVE_KIND : RECEIVED_KIND;
+}
+
+function placedWhere(scene: SceneDetail): string {
+  return scene.manifest.reception?.placement.verdict === "unverified"
+    ? "where its unverified placement puts them, which may be off by more than 10 km"
+    : "in the right place";
+}
+
 export function SceneBody({ scene, selected, onSelect, tiles, onTiles }: BodyProps) {
   const manifest = scene.manifest;
   return (
@@ -208,7 +220,7 @@ export function SceneBody({ scene, selected, onSelect, tiles, onTiles }: BodyPro
           </>
         )}
       </h2>
-      <p className="dim">{scene.simulated ? SIMULATED_KIND : ARCHIVE_KIND}</p>
+      <p className="dim">{sceneKind(scene)}</p>
       <img
         className="scene-display"
         src={`${scene.base}display.png`}
@@ -224,7 +236,7 @@ export function SceneBody({ scene, selected, onSelect, tiles, onTiles }: BodyPro
       <h3>Keep it</h3>
       <p>
         Each file is named by the scene&apos;s digest, and its sha256 is in the manifest. The GeoTIFF, and the PNG with
-        its world file, open in the right place in a GIS tool.
+        its world file, open in a GIS tool {placedWhere(scene)}.
       </p>
       <Downloads scene={scene} />
     </>

@@ -16,7 +16,8 @@ import {
 } from "./fixtures-imagery.test-data";
 import { AreaScenes, Gallery } from "./Imagery";
 import { decodeImagery, decodeSceneDetail, type SceneDetail } from "./imagery";
-import { SceneFacts } from "./SceneViewer";
+import { fetchImagery } from "./imageryFetch";
+import { SceneBody, SceneFacts } from "./SceneViewer";
 
 vi.mock("./SceneMap", () => ({ SceneMap: () => null }));
 
@@ -41,7 +42,7 @@ describe("a received scene in the gallery", () => {
     const between = markup.slice(received, archive);
     expect(between).toContain("Meteor-M N2-4 MSU-MR, received by Meridian");
     expect(between).toContain("consistent with the coastline map");
-    expect(between).not.toContain("have received no image yet");
+    expect(between).not.toContain("is published yet");
     expect(markup.slice(archive)).not.toContain("MSU-MR");
   });
 
@@ -65,7 +66,7 @@ describe("a received scene opened", () => {
   it("says who received it and how well it is placed, beside the picture's facts", () => {
     const markup = renderToStaticMarkup(<SceneFacts scene={scene(receivedBody())} tiles="loaded" />);
     expect(markup).toContain('href="#/stations/station-001"');
-    expect(markup).toContain("812, revision 2");
+    expect(markup).toContain("ob_4cd61f01748f, revision 2 of assignment as_812");
     expect(markup).toContain("91% chance usable, from its full model (verdict-1)");
     expect(markup).toContain("median 0.6 km, 95% within 1.4 km");
     expect(markup).toContain("not compared, as none was exported");
@@ -109,5 +110,51 @@ describe("decoding a reception", () => {
 
   it("refuses line times that were not the decoder's", () => {
     expect(() => decodeSceneDetail(receivedBody(reception({ line_times: "pass_window" })))).toThrow("line_times");
+  });
+});
+
+describe("a received scene's kind, wherever it is said", () => {
+  const body = (detail: SceneDetail) =>
+    renderToStaticMarkup(
+      <SceneBody scene={detail} selected={null} onSelect={() => undefined} tiles="loaded" onTiles={() => undefined} />,
+    );
+
+  it("is labelled as received in the viewer, never as archive imagery", () => {
+    const markup = body(scene(receivedBody()));
+    expect(markup).toContain("Pictures Meridian&#x27;s own stations received");
+    expect(markup).not.toContain("Public archive imagery, credited.");
+  });
+
+  it("says its files open where an unverified placement puts them, not where they are", () => {
+    const doubtful = reception({ verdict: "unverified", reason: "too few crossings", matched: 2 });
+    expect(body(scene(receivedBody(doubtful)))).toContain("where its unverified placement puts them");
+    expect(body(scene(receivedBody()))).toContain("in the right place");
+  });
+});
+
+describe("a received scene's schema and listing", () => {
+  it("refuses the archive schema for a received scene, and the received one for an archive's", () => {
+    const received = receivedBody();
+    const v1 = { ...received, manifest: { ...(received.manifest as object), schema: "imagery-manifest-1" } };
+    expect(() => decodeSceneDetail(v1)).toThrow("schema");
+    const archive = sceneBody();
+    const v2 = { ...archive, manifest: { ...(archive.manifest as object), schema: "imagery-manifest-2" } };
+    expect(() => decodeSceneDetail(v2)).toThrow("schema");
+  });
+
+  it("refuses a received card without its placement, rather than showing cloud", () => {
+    expect(() => listing(receivedItem({ placement: null }))).toThrow("placement");
+    expect(() => listing(sceneItem({ placement: "consistent" }))).toThrow("placement");
+  });
+
+  it("reads the received class on its own, so one past the mixed first page is still shown", async () => {
+    const asked: string[] = [];
+    const read = await fetchImagery((url: string) => {
+      asked.push(url);
+      const items = url.includes("received") ? [receivedItem()] : [sceneItem()];
+      return Promise.resolve(new Response(JSON.stringify({ ...imageryBody, items })));
+    }, new AbortController().signal);
+    expect(asked).toEqual(["/api/v1/imagery", "/api/v1/imagery?source_class=received"]);
+    expect("scenes" in read && read.scenes.map((one) => one.sourceClass)).toEqual(["high_resolution", "received"]);
   });
 });

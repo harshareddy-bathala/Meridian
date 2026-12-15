@@ -14,9 +14,19 @@ import {
   SOURCE_CLASSES,
 } from "./imagery";
 
-/** The gallery: the first page, newest acquisition first. */
+/** The gallery: the first page, newest acquisition first, and the first page received. */
 export async function fetchImagery(fetcher: Fetcher, signal: AbortSignal): Promise<ImageryRead> {
-  return decodeImagery(await getJson(fetcher, "/api/v1/imagery", "the published imagery", signal));
+  const [all, received] = await Promise.all([
+    getJson(fetcher, "/api/v1/imagery", "the published imagery", signal),
+    getJson(fetcher, "/api/v1/imagery?source_class=received", "the imagery Meridian received", signal),
+  ]);
+  const read = decodeImagery(all);
+  const ours = decodeImagery(received);
+  if (!("scenes" in read) || !("scenes" in ours)) return read;
+  // The first page is mixed and newest first, so a received scene can sit past
+  // it: the received section reads its own class, never infers none from this.
+  const listed = new Set(read.scenes.map((one) => one.hash));
+  return { scenes: [...read.scenes, ...ours.scenes.filter((one) => !listed.has(one.hash))] };
 }
 
 /** The most pages the changes page follows before it says the list is too long. */

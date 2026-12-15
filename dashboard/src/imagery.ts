@@ -21,7 +21,7 @@ import {
   DecodeError,
   type Fields,
 } from "./decode";
-import { decodeReception, PLACEMENT_VERDICTS, type PlacementVerdict, type Reception } from "./imageryReception";
+import { decodeListedPlacement, decodeReception, type PlacementVerdict, type Reception } from "./imageryReception";
 
 export const SOURCE_CLASSES = ["high_resolution", "older_record", "daily_wide", "received"] as const;
 export type SourceClass = (typeof SOURCE_CLASSES)[number];
@@ -164,7 +164,7 @@ function decodeScene(value: unknown, path: string): ImageryScene {
     display: asString(fields, "display", path),
     sizeBytes: asNumber(fields, "size_bytes", path),
     simulated: asBoolean(fields, "simulated", path),
-    placement: fields.placement == null ? null : asOneOf(fields, "placement", PLACEMENT_VERDICTS, path),
+    placement: decodeListedPlacement(fields, fields.source_class === "received", path),
   };
 }
 

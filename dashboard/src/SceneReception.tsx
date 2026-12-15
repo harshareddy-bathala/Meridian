@@ -27,7 +27,7 @@ export function ReceptionFacts({ reception }: { reception: Reception }) {
         </dd>
         <dt>Observation</dt>
         <dd>
-          {reception.observationId}, revision {reception.revision}
+          {reception.observationId}, revision {reception.revision} of assignment {reception.assignmentId}
         </dd>
         <dt>Reception verdict</dt>
         <dd>{verdictLabel(reception.verdict)}</dd>
