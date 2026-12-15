@@ -7353,7 +7353,7 @@ The roadmap's last page is for someone who owns no station and is deciding wheth
 
 ## D-400 — The seventy-two hour run moves from the Pi to a fresh arm64 cloud host, run once under a spending cap and then deleted
 
-**2026-12-15 · proposed, for the team to accept** · *`docs/OPERATIONS.md` § The 72-hour acceptance run; `docs/ACCEPTANCE.md`; `docs/SCALE-AND-FAULTS.md` § The long run; `docs/SOFTWARE-IMPLEMENTATION-ROADMAP.md` Stage 41; `README.md`. Amends D-198 and D-257 on where the run is done; changes no code.*
+**2026-12-15 · proposed, for the team to accept** · *`docs/OPERATIONS.md` § The 72-hour acceptance run; `deploy/cloud/aws/README.md` § A host for the 72-hour run, `deploy/cloud/aws/deadline-{trust,policy}.json`; `docs/ACCEPTANCE.md`; `docs/SCALE-AND-FAULTS.md` § The long run; `docs/SOFTWARE-IMPLEMENTATION-ROADMAP.md` Stage 41; `README.md`. Amends D-198 and D-257 on where the run is done; changes no code.*
 
 Stage 24's last acceptance clause is *the platform survives a 72-hour unattended simulation*. D-198 and D-257 built the tool and put the run on the Pi, because the Pi was then where the platform would live. Two things have changed since. The platform now runs on a cloud host and the Pi keeps only the station client (D-129, Stage 36). And the station's hardware arrives in January, while the rest of the software is finished now. A laptop cannot stand in, because it suspends: D-198's rehearsal was spoiled twice that way.
 
@@ -7363,9 +7363,11 @@ Stage 24's last acceptance clause is *the platform survives a 72-hour unattended
   - **Not burstable.** A `t4g` instance spends CPU credits, so three days of steady load either throttles to its baseline, which measures the throttle, or bills surplus credits on top of the hour rate. The preferred type is `m7g.large`, and `m6g.large` is the fallback.
 - **Spend is capped and the host cannot outlive the run:**
   - an AWS Budget on the account alerts at half the cap and at the cap, counting spend before credits;
-  - the instance is launched with `instance-initiated-shutdown-behavior=terminate` and a shutdown timer set for 80 hours, so a run that is forgotten still ends, and the instance and its volume are deleted when it stops;
+  - **the end is kept outside the host.** An EventBridge Scheduler schedule, named for the instance, terminates it at a fixed time 80 hours after launch. Its role may terminate that one instance and nothing else. The schedule is made and checked straight after launch, before setup begins, so a setup that fails, a lost session or a reboot cannot leave a host running. A failed setup ends the host by hand at once;
+  - **a second end inside it:** `instance-initiated-shutdown-behavior=terminate`, and a guest shutdown at the same deadline, written to a file on the host so a reboot can re-arm it. A shutdown from inside therefore deletes the instance and its volume too. The EC2 setting decides what a shutdown does, not when it happens, which is why the external schedule is the one relied on;
   - the root volume is deleted on termination, and no Elastic IP or snapshot is kept;
-  - the run's record is copied off by Session Manager before termination. The security group has no inbound rule, as on the production host.
+  - **the run's record leaves before the host does, and is checked.** It is the run's directory, the sealed faults and a raw snapshot covering the run, exported while the database still exists, because the report is built from that snapshot (`OPERATIONS.md` § The 72-hour acceptance run). It goes to the offsite bucket under the instance's own id, so another rehearsal cannot replace it, with its sha256 beside it. The operator downloads it with their own credentials and checks the hash and the snapshot's manifest before ending the host. The security group has no inbound rule, as on the production host;
+  - **the checkout is prepared before the pre-flight:** development secrets generated in place of every `change-me`, the metrics token matched between the platform and Prometheus at mode 644, and the backup and restore-drill timers on, so the run exercises them as service would;
   - At list prices the run costs well under the cap: about 80 hours of the instance, the volume for four days, and a public IPv4 address. The price is read from the AWS Price List API for ap-south-1 before launch and written into the run's notes.
 - **The pre-flight is unchanged.** It already asks the right questions of this host:
   - **architecture** `aarch64` passes;

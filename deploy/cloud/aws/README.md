@@ -186,10 +186,16 @@ aws pricing get-products --region us-east-1 --service-code AmazonEC2 \
 
 Eighty hours of that, four days of a 40 GB gp3 volume and a public IPv4 address is the run's cost. Set a budget for the month of the run at the cap the team agreed, as in step 4, named `meridian-long-run`.
 
-**Launch it, set to delete itself.** The volume goes with the instance, there is no termination protection, and a shutdown from inside terminates it:
+**The end it cannot outlive, before the host exists.** A guest timer alone is not enough: a setup that fails before the timer is set leaves none, and a reboot clears it. So the deadline is kept outside the host. An EventBridge Scheduler schedule terminates this one instance at a fixed time, with a role that may terminate that instance and nothing else. Make the role first, so it has propagated by the time the schedule needs it:
 
 ```bash
 LR=meridian-long-run
+aws iam create-role --role-name "$LR-deadline"   --assume-role-policy-document "$(sed "s/ACCOUNT/$ACCOUNT/" deploy/cloud/aws/deadline-trust.json)"
+```
+
+**Launch it, set to delete itself, and set the deadline at once.** The volume goes with the instance, there is no termination protection, and a shutdown from inside terminates it. Keep `$DEADLINE` and `$LRID`: every later step names them.
+
+```bash
 LRID=$(aws ec2 run-instances \
   --image-id "$AMI" --instance-type "$TYPE" --subnet-id "$SUBNET" \
   --security-group-ids "$SG" --associate-public-ip-address \
@@ -201,27 +207,86 @@ LRID=$(aws ec2 run-instances \
   --tag-specifications "ResourceType=instance,Tags=[{Key=Name,Value=$LR}]" \
                        "ResourceType=volume,Tags=[{Key=Name,Value=$LR}]" \
   --query 'Instances[0].InstanceId' --output text)
+DEADLINE=$(date -u -d '+80 hours' +%Y-%m-%dT%H:%M:%S)   # the run, its settling and the copy
+echo "$LRID ends at $DEADLINE UTC"
+aws iam put-role-policy --role-name "$LR-deadline" --policy-name terminate-one --policy-document \
+  "$(sed "s/REGION/$AWS_REGION/; s/ACCOUNT/$ACCOUNT/; s/INSTANCE/$LRID/" deploy/cloud/aws/deadline-policy.json)"
+sleep 15   # an inline policy takes a moment to be usable by the scheduler
+aws scheduler create-schedule --name "$LR-$LRID" \
+  --schedule-expression "at($DEADLINE)" --schedule-expression-timezone UTC \
+  --flexible-time-window Mode=OFF --action-after-completion DELETE \
+  --target "{\"Arn\":\"arn:aws:scheduler:::aws-sdk:ec2:terminateInstances\",\"RoleArn\":\"arn:aws:iam::$ACCOUNT:role/$LR-deadline\",\"Input\":\"{\\\"InstanceIds\\\":[\\\"$LRID\\\"]}\"}"
+aws scheduler get-schedule --name "$LR-$LRID" --query '[State,ScheduleExpression,Target.Input]'
+```
+
+The last command must print `ENABLED`, `at(<the deadline>)` and the instance id. **If it does not, or any step from here to the run's start fails, end the host and start again:** `aws ec2 terminate-instances --instance-ids "$LRID"`. Nothing else is billed once it is gone.
+
+```bash
 aws ec2 wait instance-status-ok --instance-ids "$LRID"
 aws ssm start-session --target "$LRID"
 ```
 
-On the host, before anything else, start the end of its life. Eighty hours covers the run, its settling and the copy:
+**On the host, a second end and the checkout.** As the default user, wait for cloud-init, write the deadline down, and set a guest shutdown at the same time. It is the second guard, and a reboot clears it, so step 4 of the run re-arms it from the file:
 
 ```bash
 sudo cloud-init status --wait
-sudo shutdown -h +4800      # 80 hours; the instance and its volume are then deleted
+echo '<the deadline printed above>' | sudo tee /etc/meridian-long-run-deadline
+sudo shutdown -h +$(( ($(date -u -d "$(cat /etc/meridian-long-run-deadline)Z" +%s) - $(date +%s)) / 60 ))
 lsblk -o NAME,SIZE,MOUNTPOINT   # the root is nvme0n1: EBS appears as NVMe on Nitro
+sudo systemctl enable --now meridian-backup.timer meridian-restore-drill.timer
 ```
 
-Then run `docs/OPERATIONS.md` § The 72-hour acceptance run as `meridian` in `/opt/meridian`, from its pre-flight on. The stack uses development secrets: the host is unreachable from outside, and nothing on it is published.
-
-**Copy the record off before the end.** The role may write the offsite bucket and nothing else, so upload with the image the offsite service uses, and read it back with your own credentials:
+The two timers are the nightly backup and the weekly restore drill, which the run exercises as service would. Then, as `meridian` in `/opt/meridian`, give the checkout its development configuration. Every `change-me` becomes a random value, and Prometheus gets the same metrics token as the platform, readable by its container:
 
 ```bash
-tar -czf /tmp/long-72h.tgz -C /opt/meridian runs/long-72h data/datasets/faults
-docker run --rm --network host -e AWS_REGION -v /tmp:/tmp \
-  amazon/aws-cli:2.38.6@sha256:bdb0dd07c54dfc7fe6526387dcf23eaab269875a20d647ae4de8196ea04d6bd4 \
-  s3 cp /tmp/long-72h.tgz "s3://<the bucket>/long-run/long-72h.tgz"
+cp deploy/.env.example deploy/.env
+while grep -q '=change-me$' deploy/.env; do
+  sed -i "0,/=change-me$/s//=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')/" deploy/.env
+done
+grep '^METRICS_TOKEN=' deploy/.env | cut -d= -f2- | tr -d '\n' > deploy/prometheus/metrics_token
+chmod 644 deploy/prometheus/metrics_token
+date -u +%Y-%m-%dT%H:%M:%SZ > runs-since   # the snapshot afterwards starts here
 ```
 
-Once it is copied, `sudo shutdown -h now` ends the host early. Afterwards, `aws ec2 describe-instances --filters Name=tag:Name,Values=$LR` should list it as `terminated`, and `aws ec2 describe-volumes --filters Name=tag:Name,Values=$LR` should list nothing.
+The stack uses these development secrets: the host is unreachable from outside, and nothing on it is published. Then run `docs/OPERATIONS.md` § The 72-hour acceptance run, from its pre-flight on.
+
+**Before the run, check the copy can be made.** The upload below needs the offsite bucket and the role's write policy from § 7 **on this account**. If the run's account is not the platform's, make them here first: § 7's first block, from the machine you created the host from. The host itself needs no `offsite.env` and no offsite timer.
+
+**Copy the record off before the end, and check it.** The record is the run's directory, the sealed faults and a raw snapshot covering the run, which `docs/OPERATIONS.md` § The 72-hour acceptance run needs to build the report. The snapshot can only be taken while the database exists. As `meridian` in `/opt/meridian`, once the tool has exited:
+
+```bash
+mkdir -p data/datasets
+docker compose -f deploy/docker-compose.yml run --rm --no-deps --user "$(id -u):$(id -g)" \
+  -v "$PWD/data/datasets:/datasets" -e MERIDIAN_DATASETS_ROOT=/datasets \
+  api meridian snapshot export --since "$(cat runs-since)"
+SNAP=$(ls -dt data/datasets/snapshots/*/ | head -1)
+tar -czf /tmp/long-72h.tgz runs/long-72h data/datasets/faults "$SNAP"
+(cd /tmp && sha256sum long-72h.tgz > long-72h.tgz.sha256)
+IMDS=$(curl -sX PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 60')
+KEY="long-run/$(curl -s -H "X-aws-ec2-metadata-token: $IMDS" http://169.254.169.254/latest/meta-data/instance-id)"
+for f in long-72h.tgz long-72h.tgz.sha256; do
+  docker run --rm --network host -e AWS_REGION -v /tmp:/tmp \
+    amazon/aws-cli:2.38.6@sha256:bdb0dd07c54dfc7fe6526387dcf23eaab269875a20d647ae4de8196ea04d6bd4 \
+    s3 cp "/tmp/$f" "s3://<the bucket>/$KEY/$f"
+done
+```
+
+The key is the instance's id, so no other rehearsal's upload can replace this one. The role may write the bucket and never read it, so check the copy from the machine you created the host from, with your own credentials, **before ending the host**:
+
+```bash
+mkdir -p "long-run-$LRID" && cd "long-run-$LRID"
+aws s3 cp "s3://<the bucket>/long-run/$LRID/" . --recursive
+sha256sum -c long-72h.tgz.sha256 && tar -xzf long-72h.tgz
+uv run meridian snapshot verify data/datasets/snapshots/*/
+```
+
+**Then end it and its deadline:**
+
+```bash
+aws ec2 terminate-instances --instance-ids "$LRID"
+aws scheduler delete-schedule --name "$LR-$LRID"
+aws iam delete-role-policy --role-name "$LR-deadline" --policy-name terminate-one
+aws iam delete-role --role-name "$LR-deadline"
+```
+
+If the copy cannot be verified, the host is still there to try again, until the deadline ends it. Afterwards, `aws ec2 describe-instances --filters Name=tag:Name,Values=$LR` should list it as `terminated`, and `aws ec2 describe-volumes --filters Name=tag:Name,Values=$LR` should list nothing.

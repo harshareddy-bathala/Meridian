@@ -2080,14 +2080,17 @@ Changing anything on the host, including the stack, during the run makes the run
 **4. If it stops early.**
 - `systemctl --user stop meridian-long-run`, a lost session or a crash: the tool mends the fault it was injecting as it leaves.
 - To carry on, start the same unit with the same arguments and `--resume` in place of `--up`. The gap is recorded and shown in the report.
-- A host that rebooted resumes the same way. Its containers' restarts will be judged, as they should be.
+- A host that rebooted resumes the same way. Its containers' restarts will be judged, as they should be. On a cloud host a reboot also clears the guest shutdown: re-arm it from the deadline written at setup, which the external schedule still holds (`deploy/cloud/aws/README.md` § A host for the 72-hour run):
+  ```sh
+  sudo shutdown -h +$(( ($(date -u -d "$(cat /etc/meridian-long-run-deadline)Z" +%s) - $(date +%s)) / 60 ))
+  ```
 - A run that finished but whose judgement failed for the tool's own reasons: `--judge-only` again from `runs/long-72h`.
 
-**5. Afterwards.** The tool exits 0 only if the run passed and was sealed. `runs/long-72h/report.json` says why it did not, if it did not, and names the sealed fault run. Bring both to the machine that builds reports, export a snapshot that covers the run, and build:
+**5. Afterwards.** The tool exits 0 only if the run passed and was sealed. `runs/long-72h/report.json` says why it did not, if it did not, and names the sealed fault run. Bring them to the machine that builds reports with a raw snapshot that covers the run. On a cloud host, the snapshot is exported before the host ends and travels in the same archive. Then build:
 
 ```sh
-# from the cloud host's upload (deploy/cloud/aws/README.md), or by rsync from a Pi
-aws s3 cp s3://<the bucket>/long-run/long-72h.tgz - | tar -xz
+# from the cloud host's upload, already checked (deploy/cloud/aws/README.md), or by rsync from a Pi
+cd long-run-<instance id>      # holds runs/long-72h, data/datasets/faults and the raw snapshot
 uv run meridian report build --snapshot <raw snapshot> --config analysis/configs/evaluation.toml.example \
   --seed 4471 --faults data/datasets/faults/<hash12>
 ```
