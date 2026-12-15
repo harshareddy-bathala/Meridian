@@ -135,3 +135,33 @@ def test_no_cookie_is_not_signed_in(client: TestClient) -> None:
     assert answer.status_code == 401
     assert answer.json()["error"] == "unauthorized"
     assert answer.headers["cache-control"] == "no-store"
+
+
+def test_an_owner_reads_their_station_at_full_precision_and_only_theirs(
+    client: TestClient, rollback: Any, key: tuple[str, int]
+) -> None:
+    with rollback.cursor() as cur:
+        cur.execute(
+            "insert into stations (station_id, name, operator, lat_deg, lon_deg,"
+            " alt_m, token_sha256, registration_key_sha256,"
+            " location_precision_decimals)"
+            " values ('st_0th3r9', 'Other', 'tests', 51.501234, -0.141234, 24.0,"
+            " %s, %s, 1)",
+            (b"\x06" * 32, b"\x07" * 32),
+        )
+    other_key, _ = create_owner_key(rollback, Peppers(PEPPER), "st_0th3r9")
+
+    assert client.get("/owner/v1/station").status_code == 401
+    client.post(SESSION, json={"key": other_key}, headers=HEADER)
+    other = client.get("/owner/v1/station")
+
+    assert other.status_code == 200
+    assert other.headers["cache-control"] == "no-store"
+    body = other.json()
+    assert body["station_id"] == "st_0th3r9"
+    assert (body["lat_deg"], body["lon_deg"]) == (51.501234, -0.141234)
+    assert body["location_precision_decimals"] == 1
+    assert body["latest_heartbeat"] is None
+
+    client.post(SESSION, json={"key": key[0]}, headers=HEADER)
+    assert client.get("/owner/v1/station").json()["station_id"] == STATION_ID
