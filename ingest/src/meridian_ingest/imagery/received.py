@@ -58,6 +58,7 @@ from meridian_ingest.raw_store import RawStore
 
 __all__ = [
     "MIN_COVERED",
+    "NOT_REBUILT",
     "PASS_INPUTS",
     "ReceivedPass",
     "build_received_scene",
@@ -70,6 +71,14 @@ MIN_COVERED = 0.5
 PASS_INPUTS = frozenset({"product", "element_set", "observation", "coastline"})
 """What a pass's inputs must name, each by digest, for its scenes to be rebuilt
 from them and a snapshot alone (rule 8, D-406)."""
+
+NOT_REBUILT = (
+    "a received scene is rebuilt from its product, its element set and a "
+    "database snapshot, through the decoder's own line times; reading those "
+    "from a product arrives with station 001's first decoded pass (D-394), and "
+    "until then this verify does not claim to have rebuilt one (D-406)"
+)
+"""What ``imagery verify`` says of a received scene, instead of a rebuild."""
 
 Grid = NDArray[np.float64]
 

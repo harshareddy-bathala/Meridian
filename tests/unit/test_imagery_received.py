@@ -10,6 +10,7 @@ Reference: docs/DECISIONS.md D-394, D-406.
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 from datetime import UTC, date, datetime, timedelta
@@ -21,6 +22,7 @@ import pytest
 from meridian.api.public.models import imagery as api
 from meridian.orbit.scan_geometry import scan_ground_points
 from meridian.orbit.types import ElementSet
+from meridian_ingest import cli_imagery_run
 from meridian_ingest.imagery.areas import read_published_areas
 from meridian_ingest.imagery.caption import CaptionFacts
 from meridian_ingest.imagery.caption_received import (
@@ -36,6 +38,12 @@ from meridian_ingest.imagery.model import (
     Placement,
     Reception,
     ReceptionVerdict,
+)
+from meridian_ingest.imagery.publish import (
+    Published,
+    publish_scene,
+    read_index,
+    scratch_directory,
 )
 from meridian_ingest.imagery.received import (
     ReceivedPass,
@@ -146,14 +154,17 @@ def summary_for(tmp_path: Path, box: Bounds) -> Path:
 
 
 def build(
-    tmp_path: Path, passed: ReceivedPass, box: Bounds = INSIDE
+    tmp_path: Path,
+    passed: ReceivedPass,
+    box: Bounds = INSIDE,
+    directory: Path | None = None,
 ) -> ImageryManifest | None:
     summary = summary_for(tmp_path, box)
     published = read_published_areas(summary)
     return build_received_scene(
         RawStore(tmp_path / "raw"),
         passed,
-        tmp_path / "scene",
+        directory or tmp_path / "scene",
         area=published.areas[0],
         published=published,
         summary_path=summary,
@@ -279,3 +290,65 @@ def test_the_received_caption_template_is_pinned() -> None:
     written = received_caption(REFERENCE_FACTS)
 
     assert hashlib.sha256(written.encode()).hexdigest() == RECEIVED_TEMPLATE_SHA256
+
+
+NOW = datetime(2026, 9, 21, 6, 0, tzinfo=UTC)
+PASS = a_pass()
+
+
+def publish(tmp_path: Path, passed: ReceivedPass) -> Published:
+    root = tmp_path / "imagery"
+    root.mkdir(exist_ok=True)
+    scratch = scratch_directory(root)
+    manifest = build(tmp_path, passed, directory=scratch)
+    assert manifest is not None
+    return publish_scene(root, scratch, manifest, now=NOW, max_bytes=10**9)
+
+
+def with_reception(passed: ReceivedPass, **changes: object) -> ReceivedPass:
+    reception = dataclasses.replace(passed.reception, **changes)  # type: ignore[arg-type]
+    return dataclasses.replace(passed, reception=reception)
+
+
+def test_the_same_reception_published_twice_is_held_once(tmp_path: Path) -> None:
+    first = publish(tmp_path, PASS)
+    again = publish(tmp_path, PASS)
+
+    assert first.written and not again.written
+    assert again.hash == first.hash
+    assert len(read_index(tmp_path / "imagery").scenes) == 1
+
+
+def test_a_revised_verdict_replaces_the_picture_even_when_the_caption_is_the_same(
+    tmp_path: Path,
+) -> None:
+    """The method is not in the caption; the reception still differs (Codex, S-7)."""
+    first = publish(tmp_path, PASS)
+    revised = with_reception(
+        PASS, revision=2, verdict=ReceptionVerdict(0.91, "full", "verdict-2")
+    )
+    second = publish(tmp_path, revised)
+
+    listed = read_index(tmp_path / "imagery").scenes
+    assert second.written and second.hash != first.hash
+    assert [one.hash for one in listed] == [second.hash]
+
+
+def test_two_stations_passes_in_the_same_second_stay_two_pictures(
+    tmp_path: Path,
+) -> None:
+    first = publish(tmp_path, PASS)
+    other = publish(
+        tmp_path, with_reception(PASS, station_id="station-002", observation_id=813)
+    )
+
+    listed = {one.hash for one in read_index(tmp_path / "imagery").scenes}
+    assert listed == {first.hash, other.hash}
+
+
+def test_verify_says_it_has_not_rebuilt_a_received_scene(tmp_path: Path) -> None:
+    """Never a rebuild claimed that was not made: the reader is still owed."""
+    manifest = build(tmp_path, PASS)
+    assert manifest is not None
+    with pytest.raises(LookupError, match="does not claim to have rebuilt"):
+        cli_imagery_run._rebuilt(manifest, None, tmp_path / "s.json")  # type: ignore[arg-type]

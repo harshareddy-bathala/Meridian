@@ -22,6 +22,12 @@ and nothing is written. One that differs — a FIRMS day that has settled, a new
 areas summary — replaces it in the index, so the gallery shows each
 acquisition once.
 
+**A received scene is one observation's picture.** What it is a picture of is
+its area, station and observation, not its acquisition second: two stations'
+passes in the same second stay two pictures, and a new revision of one
+observation, or a revised verdict on it, replaces its old picture rather than
+standing beside it or being discarded as already shown (D-406).
+
 **The cap.** When the scenes listed hold more than ``max_bytes``, the oldest
 acquisitions go first; each area's latest scene from each class is kept
 whatever the cap says, because an area with no picture is a worse answer than
@@ -29,7 +35,7 @@ a disk a little over its budget.
 
 Stdlib only: publishing moves files and reads records, and decodes nothing.
 
-Reference: docs/DECISIONS.md D-229, D-369, D-371, D-375.
+Reference: docs/DECISIONS.md D-229, D-369, D-371, D-375, D-406.
 """
 
 from __future__ import annotations
@@ -51,7 +57,7 @@ from meridian_ingest.imagery.model import (
     IndexEntry,
     manifest_sha256,
 )
-from meridian_ingest.imagery.model_checks import HASH12
+from meridian_ingest.imagery.model_checks import HASH12, RECEIVED
 from meridian_ingest.imagery.published import (
     INDEX_NAME,
     MANIFEST_NAME,
@@ -139,10 +145,11 @@ def publish_scene(
                 return Published(shown, False, said, _sweep(root, kept))
             written = _place(root, scratch, name, manifest)
             entry = _entry(root, name, manifest, now, index)
+            key = _key(manifest)
             scenes = [
                 one
                 for one in index.scenes
-                if one.hash != name and not _same_acquisition(one, entry)
+                if one.hash != name and _listed_key(root, one) != key
             ]
             kept = retain([*scenes, entry], max_bytes)
             _write_index(root, ImageryIndex(scenes=kept))
@@ -200,22 +207,40 @@ def _locked(root: Path) -> Iterator[None]:
 def _already_shown(
     root: Path, index: ImageryIndex, manifest: ImageryManifest
 ) -> str | None:
-    """A listed scene of the same acquisition that shows exactly the same."""
+    """A listed scene of the same picture that shows and states exactly the same."""
+    key = _key(manifest)
     for one in index.scenes:
-        if not (
-            one.area_id == manifest.area_id
-            and one.source_id == manifest.source_id
-            and one.acquired_at == manifest.acquired_at
-        ):
+        if _listed_key(root, one) != key:
             continue
         held = read_manifest(root, one.hash)
-        if (held.files, held.caption, held.annotations) == (
+        if (held.files, held.caption, held.annotations, held.reception) == (
             manifest.files,
             manifest.caption,
             manifest.annotations,
+            manifest.reception,
         ):
             return one.hash
     return None
+
+
+def _key(manifest: ImageryManifest) -> tuple[object, ...]:
+    """What the gallery shows one picture of: a newer one of it replaces it."""
+    if manifest.reception is not None:
+        reception = manifest.reception
+        return (
+            manifest.area_id,
+            manifest.source_id,
+            reception.station_id,
+            reception.observation_id,
+        )
+    return (manifest.area_id, manifest.source_id, manifest.acquired_at)
+
+
+def _listed_key(root: Path, one: IndexEntry) -> tuple[object, ...]:
+    """A listed scene's key; a received one's is read from its manifest."""
+    if one.source_class == RECEIVED:
+        return _key(read_manifest(root, one.hash))
+    return (one.area_id, one.source_id, one.acquired_at)
 
 
 def _place(root: Path, scratch: Path, name: str, manifest: ImageryManifest) -> bool:
@@ -265,14 +290,6 @@ def _entry(
         published_at=now,
         size_bytes=size,
         simulated=manifest.simulated,
-    )
-
-
-def _same_acquisition(one: IndexEntry, other: IndexEntry) -> bool:
-    return (one.area_id, one.source_id, one.acquired_at) == (
-        other.area_id,
-        other.source_id,
-        other.acquired_at,
     )
 
 
