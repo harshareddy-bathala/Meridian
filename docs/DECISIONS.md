@@ -7369,6 +7369,51 @@ From highspy 1.16.0, constructing `highspy.Highs()` writes two lines (`Running H
 
 ---
 
+## D-400 — The seventy-two hour run moves from the Pi to a fresh arm64 cloud host, run once under a spending cap and then deleted
+
+**2026-12-15 · proposed, for the team to accept** · *`docs/OPERATIONS.md` § The 72-hour acceptance run; `deploy/cloud/aws/README.md` § A host for the 72-hour run, `deploy/cloud/aws/deadline-{trust,policy}.json`; `docs/ACCEPTANCE.md`; `docs/SCALE-AND-FAULTS.md` § The long run; `docs/SOFTWARE-IMPLEMENTATION-ROADMAP.md` Stage 41; `README.md`. Amends D-198 and D-257 on where the run is done; changes no code.*
+
+Stage 24's last acceptance clause is *the platform survives a 72-hour unattended simulation*. D-198 and D-257 built the tool and put the run on the Pi, because the Pi was then where the platform would live. Two things have changed since. The platform now runs on a cloud host and the Pi keeps only the station client (D-129, Stage 36). And the station's hardware arrives in January, while the rest of the software is finished now. A laptop cannot stand in, because it suspends: D-198's rehearsal was spoiled twice that way.
+
+**Decision.**
+- **The run is done on a fresh, single-purpose cloud host of the production host's class:** arm64 (AWS Graviton, as the production host and the Pi both are), 2 vCPU, 8 GiB, in ap-south-1 beside the production host, with a 40 GB gp3 root volume. The full stack with ten stations under `chaos`, the `sim` and `metrics` profiles, needs about 7 GiB.
+  - **Not the production host.** That would measure production's own load, and its faults would take the public site down for three days.
+  - **Not burstable.** A `t4g` instance spends CPU credits, so three days of steady load either throttles to its baseline, which measures the throttle, or bills surplus credits on top of the hour rate. The preferred type is `m7g.large`, and `m6g.large` is the fallback.
+- **Spend is capped and the host cannot outlive the run:**
+  - two AWS Budgets watch the account. One counts spend before credits against the credits that remain and alerts at half, three quarters and nine tenths of them. The other counts spend after credits and alerts at the first charge that credits did not cover. The run uses only what credits cover: the instance, its volume and a public IPv4 address, with no Marketplace image, reservation or paid support;
+  - **the end is kept outside the host.** An EventBridge Scheduler schedule, named for the instance, terminates it at a fixed time 80 hours after launch. Its role may terminate that one instance and nothing else. The schedule is made and checked straight after launch, before setup begins, so a setup that fails, a lost session or a reboot cannot leave a host running. A failed setup ends the host by hand at once;
+  - **a second end inside it:** `instance-initiated-shutdown-behavior=terminate`, and a guest shutdown at the same deadline, written to a file on the host so a reboot can re-arm it. A shutdown from inside therefore deletes the instance and its volume too. The EC2 setting decides what a shutdown does, not when it happens, which is why the external schedule is the one relied on;
+  - the root volume is deleted on termination, and no Elastic IP or snapshot is kept;
+  - **the run's record leaves before the host does, and is checked.** A timer on the host makes the copy on the run's last day, once the run has exited, so it does not wait on anyone being at a terminal; the operator still checks it. It is the run's directory, the sealed faults and a raw snapshot covering the run, exported while the database still exists, because the report is built from that snapshot (`OPERATIONS.md` § The 72-hour acceptance run). It goes to the offsite bucket under the instance's own id, so another rehearsal cannot replace it, with its sha256 beside it. The operator downloads it with their own credentials and checks the hash and the snapshot's manifest before ending the host. The security group has no inbound rule, as on the production host;
+  - **the checkout is prepared before the pre-flight:** development secrets generated in place of every `change-me`, the metrics token matched between the platform and Prometheus at mode 644, and the backup and restore-drill timers on, so the run exercises them as service would;
+  - At list prices the run costs well under the cap: about 80 hours of the instance, the volume for four days, and a public IPv4 address. The price is read from the AWS Price List API for ap-south-1 before launch and written into the run's notes.
+- **The pre-flight asks the same questions of this host,** with one correction it needed:
+  - **architecture** `aarch64` passes;
+  - **database disk:** on Nitro instances an EBS volume appears as an NVMe device (`/dev/nvme0n1`), so Docker's data root is on NVMe and passes. A kernel that mounts root itself lists it in `/proc/mounts` as `/dev/root`, which Ubuntu's cloud image does, and Raspberry Pi OS too. The check now finds the disk beneath that name through `/sys/dev/block`, and the first launch showed it was needed. The check's purpose is to keep Postgres off an SD card, and an EBS volume meets that purpose. `lsblk` confirms it on the instance before the run starts, and a host that shows anything else stops there;
+  - **cooling** has no `vcgencmd` on the host and skips, as it does on any machine that is not a Pi;
+  - **clock:** the instance keeps NTP synchronised against the Amazon Time Sync Service, which `timedatectl` reports;
+  - **image, Compose, metrics token and fresh start** are asked as on any host.
+- **The software is pinned as D-256 asks:** `MERIDIAN_IMAGE` is the published `sha-<commit>` tag of the commit being accepted, which `image-publish` builds for arm64. If the package cannot be pulled anonymously, the instance builds the same commit and tags it `sha-<commit>`, and the record names the commit and the digest either way.
+- **What the run proves, and what it does not.** It proves that the platform, the build that serves the public site, survives seventy-two hours of faults on the class of host that runs it. It says nothing about the Pi's temperature or its disk. Those belong to station 001, which runs the station client, and are measured by its own drill in Stage 41. `ACCEPTANCE.md` and `SCALE-AND-FAULTS.md` name the host the run was done on, by instance type and region.
+- **It starts only on the operator's word,** like every run of many hours, and the instance is created only then.
+
+**Settled 2026-12-15: (a).** The production host's account moved to the paid plan, its credits carried over and pay before any card, and the run launched there on `m7g.large`. It was asked first which account launches it, because that account was on AWS's Free plan, which launches only free-tier instance types and so none of the types above. The options were:
+- **(a)** move that account to the paid plan, where its credits still apply, and launch `m7g.large`;
+- **(b)** launch from a teammate's account that is already on the paid plan;
+- **(c)** stay on the Free plan and use its 8 GiB type, `m7i-flex.large`, which is x86. The pre-flight would then warn *a rehearsal, not the Pi's run*, and the result would be measured on a different architecture from production.
+
+(a) or (b) is preferred. (c) is not acceptance evidence as the clause is written.
+
+*Rejected: the production host.* See above.
+
+*Rejected: the laptop.* It suspends, and D-198's tool fails a run whose host slept, rightly.
+
+*Rejected: waiting for the Pi.* The Pi now runs only the station client, so a run on it would measure a deployment that no longer exists, and would hold the last acceptance clause until January for no gain in evidence.
+
+*Rejected: an Azure VM.* It was considered at about the same price. The AWS credits are already in hand, the production host is there, and AWS keeps the tooling to one cloud.
+
+---
+
 ## Open
 
 All four questions carried from `MSP-SPEC.md` §9 are now resolved.
