@@ -213,24 +213,29 @@ def _profile_matches(
     steepness: Grid,
 ) -> tuple[list[tuple[int, float]], int]:
     """Matched crossings on one profile, each as (index, km), and how many missed."""
-    step_km = _step_km(lat_deg, lon_deg)
-    if not np.isfinite(step_km) or step_km <= 0:
+    along = _along_km(lat_deg, lon_deg)
+    if not np.all(np.isfinite(along)):
         return [], 0
-    reach = max(1, int(REACH_KM / step_km))
     seen = _transitions(observed)
     expected = _transitions(predicted)
     found: list[tuple[int, float]] = []
     missed = 0
     for n, (at, direction) in enumerate(expected):
         lonely = all(
-            abs(other - at) > reach for m, (other, _) in enumerate(expected) if m != n
+            abs(along[other] - along[at]) > REACH_KM
+            for m, (other, _) in enumerate(expected)
+            if m != n
         )
         if steepness[at] < MIN_STEEPNESS:
             continue  # a grazing crossing says nothing across the coast
         if not lonely:
             missed += 1
             continue
-        near = [o for o, d in seen if d == direction and abs(o - at) <= reach]
+        near = [
+            o
+            for o, d in seen
+            if d == direction and abs(along[o] - along[at]) <= REACH_KM
+        ]
         if len(near) != 1:
             missed += 1
             continue
@@ -239,15 +244,21 @@ def _profile_matches(
     return found, missed
 
 
-def _step_km(lat_deg: Grid, lon_deg: Grid) -> float:
-    """The median ground distance between neighbouring pixels on a profile."""
+def _along_km(lat_deg: Grid, lon_deg: Grid) -> Grid:
+    """Ground distance from a profile's first pixel to each pixel, along it.
+
+    Measured pixel by pixel, so the reach is 30 km on the ground however
+    unevenly the swath samples it: a profile's median step would let the reach
+    stretch wherever pixels are far apart, as they are toward a scan's edge.
+    """
     lat, lon = np.radians(lat_deg), np.radians(lon_deg)
     d_lat, d_lon = np.diff(lat), np.diff(lon)
     a = (
         np.sin(d_lat / 2) ** 2
         + np.cos(lat[:-1]) * np.cos(lat[1:]) * np.sin(d_lon / 2) ** 2
     )
-    return float(np.median(2 * _EARTH_KM * np.arcsin(np.sqrt(np.clip(a, 0, 1)))))
+    steps = 2 * _EARTH_KM * np.arcsin(np.sqrt(np.clip(a, 0, 1)))
+    return np.concatenate([[0.0], np.cumsum(steps)])
 
 
 def _distance_km(lat_deg: Grid, lon_deg: Grid, one: int, other: int) -> float:

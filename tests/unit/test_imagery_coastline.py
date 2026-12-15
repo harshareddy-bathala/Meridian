@@ -20,6 +20,7 @@ import pytest
 from meridian_ingest.imagery.coastline import (
     MIN_MATCHES,
     WARN_P95_KM,
+    _profile_matches,
     check_coastline,
 )
 
@@ -143,3 +144,13 @@ def test_mismatched_shapes_and_the_antimeridian_are_refused() -> None:
     wrapped[:, COLS // 2 :] = -179.5
     with pytest.raises(ValueError, match="antimeridian"):
         check_coastline(_image(0.0), lat, wrapped, LAND)
+
+
+def test_the_reach_is_measured_on_the_ground_where_pixels_spread_apart() -> None:
+    """Pixels far apart in one stretch do not widen the 30 km reach (Codex, S-7)."""
+    index = np.arange(101)
+    lon = index * 0.009 + np.clip(index - 70, 0, 30) * 0.02
+    found, missed = _profile_matches(
+        index > 70, index > 82, np.zeros_like(lon), lon, np.ones_like(lon)
+    )
+    assert (found, missed) == ([], 1)
