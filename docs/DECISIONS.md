@@ -7881,6 +7881,31 @@ D-392 lets a station send a declared product. This is when and how the reference
 
 ---
 
+## D-394 — A received image is placed from the orbit flown and nominal nadir, and how far that is from the truth is measured, never assumed
+
+**2026-12-15 · proposed** · *`platform/src/meridian/orbit/scan_geometry.py`; `tests/unit/test_scan_geometry.py`; Stage 40. Settled with Codex as S-6 on the board. Applies D-230, D-392 and rule 1.*
+
+Stage 40 places a received LRPT image on the ground: control points from the pass's own element set and the instrument's scan, cross-checked against the decoder's own projection and against coastlines, with a stated error. This entry settles the geometry and the rules around it. Reading the decoder's metadata, the warp and the publishing follow in later parts.
+
+**Decision.**
+- **The geometry lives in `meridian.orbit`**, the only module that may propagate (ARCHITECTURE rule 2). `scan_ground_points(element_set, line_times, scan_angles_deg)` returns, for each line instant and scan angle, the point on the WGS84 ellipsoid that pixel saw, or nothing where the look misses the Earth.
+  - It is a function in its own module, as the ground track is (D-230). `skyfield_service.py` is one line under the file limit, and nothing else in the orbit service needs it.
+  - It keeps its own built-in timescale, as `element_set_epoch` does, so placing works with the network down.
+- **Nominal nadir, stated as an approximation.** The look direction is the ellipsoid normal beneath the satellite, turned about the along-track axis by the scan angle. The along-track axis is the inertial velocity made perpendicular to nadir. A positive angle looks right of the direction of flight. Roll, pitch, yaw and instrument timing offsets are not modelled; the decoder's own projection settings carry some, and those are read in a later part, not guessed here.
+- **Skyfield does the astronomy and geodesy** (rule 1): SGP4, the GCRS→ITRS rotation, the sub-satellite point, and an Earth-fixed point back to latitude and longitude. Ours are only the look direction and the ray's meeting with the ellipsoid, a quadratic once the axes are scaled by the radii.
+- **Line times come from the decoder, never inferred** (S-2). SatDump's MSU-MR product gives one time per eight raster rows; a missing one may be −1, and a filled one may be interpolated. Those are the decoder's times, not measured row times, and are never presented as such. An image without valid timing is left unplaced, and says why.
+- **The error is measured, never assumed.**
+  - Residuals against the decoder's own projection and against coastlines are reported separately, each with its count and how much of the swath it covers. A shared orbit model is not independent validation.
+  - Missing evidence is recorded as missing, never as zero error. Sparse, ambiguous or cloud-covered coastline matches leave the placement unverified.
+  - 10 km at the 95th percentile, about ten LRPT pixels, is a provisional warning threshold. A placement beyond it is published as *placement unverified*, not hidden. The tests cover both sides of the threshold and a deliberately shifted fixture.
+- **The tests' authority is Skyfield, not this module.** At nadir the point is Skyfield's sub-satellite point. Off nadir, a site at the point sees the satellite at the scan angle from straight down, recovered from Skyfield's own range by the law of cosines. A flipped scan direction fails the sign test.
+
+*Rejected: inferring per-row times from the pass window and the line count.* It would place an image whose timing nobody measured, and the error would look like a property of the orbit.
+
+*Rejected: SatDump's own GCPs as the placement.* SatDump writes no GCP file by default; it computes them from its projection settings. Taking them would make the cross-check compare the decoder with itself.
+
+---
+
 ## D-400 — The seventy-two hour run moves from the Pi to a fresh arm64 cloud host, run once under a spending cap and then deleted
 
 **2026-12-15 · proposed, for the team to accept** · *`docs/OPERATIONS.md` § The 72-hour acceptance run; `deploy/cloud/aws/README.md` § A host for the 72-hour run, `deploy/cloud/aws/deadline-{trust,policy}.json`; `docs/ACCEPTANCE.md`; `docs/SCALE-AND-FAULTS.md` § The long run; `docs/SOFTWARE-IMPLEMENTATION-ROADMAP.md` Stage 41; `README.md`. Amends D-198 and D-257 on where the run is done; changes no code.*
@@ -8347,6 +8372,7 @@ All four questions carried from `MSP-SPEC.md` §9 are now resolved.
 | D-391 registering again is safe in every state | `client/src/meridian_client/{register_station,credentials}.py`; `tests/unit/{test_register_command,test_credentials}.py`; `tests/msp_conformance/test_register_command.py` |
 | D-392 a declared product's bytes sent to the platform itself, by hash (MSP 0.4) | `platform/src/meridian/api/msp/products.py`; `platform/src/meridian/observations/received_products.py`; `platform/src/meridian/store/product_blobs.py`; `deploy/migrations/sql/0034_product_transfer.sql`; `tests/msp_conformance/test_products_endpoint.py`, `tests/unit/test_received_products.py` |
 | D-393 the client sends a product once acknowledged, one per tick, when told to | `client/src/meridian_client/product_uploads.py`; `client/src/meridian_client/station_loop.py`; `client/src/meridian_client/station_config.py`; `tests/unit/test_product_uploads.py` |
+| D-394 a received image placed from the orbit flown and nominal nadir; its error measured | `platform/src/meridian/orbit/scan_geometry.py`; `tests/unit/test_scan_geometry.py` |
 
 **On the joint review.** `MSP-SPEC.md` required a joint review by all three team members before Phase 1 implementation began. That review did not take place as a meeting. D-012 through D-022 were written instead: every gap the review would have been convened to find is recorded above with its reasoning and its rejected alternative, and the specification is frozen at 0.1 by that written record.
 
