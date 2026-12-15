@@ -10,7 +10,8 @@ and the sentences an operator reads: the wire shape is
 **Safe to run twice** (D-023, D-391). Each state of the state directory has one
 answer, and none of them spends a second invite or makes a second station:
 
-- credentials present: nothing is sent, and the command says who the station is;
+- credentials present: nothing is sent, and the command says who the station is,
+  without needing the ``[profile]`` it registered with;
 - no credentials, a registration key present: the key is sent again, so the
   platform recognises the retry of a registration whose answer was lost (D-023)
   or a station given a bound invite after losing its credentials (D-034);
@@ -137,8 +138,6 @@ def _register(
 ) -> str:
     """Decide whether to send, send, and keep what came back."""
     config = load_station_config(asked.config_path)
-    profile = load_station_profile(asked.config_path)
-    _honest(config, profile)
     paths = config.paths
     try:
         held = load_credentials(paths.credentials)
@@ -160,6 +159,10 @@ def _register(
             f"registered in {paths.state_dir}; run without --rotate"
         )
         raise RefusedError(message)
+    # A registered station answers before its profile is read: the profile
+    # describes what to send, and it sends nothing (D-391).
+    profile = load_station_profile(asked.config_path)
+    _honest(config, profile)
     if held is not None and held.simulated != profile.simulated:
         message = (
             "the profile's simulated setting differs from the one this station "
@@ -217,7 +220,10 @@ def _invite(source: str | None, stdin: TextIO) -> str:
     elif source is not None:
         text = Path(source).read_text(encoding="utf-8")
     elif stdin.isatty():
-        text = getpass.getpass("Invite: ", stream=sys.stderr)
+        try:
+            text = getpass.getpass("Invite: ", stream=sys.stderr)
+        except EOFError:
+            text = ""
     else:
         text = stdin.readline()
     invite = text.strip()

@@ -12,6 +12,7 @@ Reference: docs/DECISIONS.md D-023, D-034.
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import stat
@@ -22,6 +23,7 @@ import pytest
 
 from meridian_client.credentials import (
     REGISTRATION_KEY_BYTES,
+    NoHardLinksError,
     StationCredentials,
     ensure_registration_key,
     load_credentials,
@@ -255,3 +257,99 @@ def test_a_different_key_already_there_is_never_overwritten(tmp_path: Path) -> N
         restore_registration_key(path, "the-old-key")
 
     assert path.read_text(encoding="utf-8") == "another-key"
+
+
+def test_the_key_is_synced_before_it_has_a_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """D-023: a power cut after the request must not leave an empty key behind."""
+    path = tmp_path / "registration_key"
+    events: list[str] = []
+    real_fsync, real_link = os.fsync, Path.hardlink_to
+
+    def fsync(descriptor: int) -> None:
+        events.append("fsync")
+        real_fsync(descriptor)
+
+    def hardlink_to(self: Path, target: Path) -> None:
+        events.append("link")
+        real_link(self, target)
+
+    monkeypatch.setattr(os, "fsync", fsync)
+    monkeypatch.setattr(Path, "hardlink_to", hardlink_to)
+    ensure_registration_key(path)
+
+    assert events[:2] == ["fsync", "link"], "the data first, then its name"
+    if os.name == "posix":
+        assert events[2:] == ["fsync"], "then the directory holding the name"
+
+
+def test_a_key_that_cannot_be_synced_is_never_published(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def failing(_descriptor: int) -> None:
+        raise OSError(errno.EIO, "Input/output error")
+
+    monkeypatch.setattr(os, "fsync", failing)
+    with pytest.raises(OSError, match="Input/output"):
+        ensure_registration_key(tmp_path / "registration_key")
+
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_credentials_that_cannot_be_synced_leave_the_old_ones(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "credentials.json"
+    save_credentials(path, REGISTERED)
+    before = path.read_bytes()
+
+    def failing(_descriptor: int) -> None:
+        raise OSError(errno.EIO, "Input/output error")
+
+    monkeypatch.setattr(os, "fsync", failing)
+    with pytest.raises(OSError, match="Input/output"):
+        save_credentials(path, replace(REGISTERED, bearer_token="a-new-token"))
+
+    assert path.read_bytes() == before
+    assert list(tmp_path.iterdir()) == [path]
+
+
+@pytest.mark.parametrize(
+    "refusal",
+    [NotImplementedError(), OSError(errno.EPERM, "Operation not permitted")],
+    ids=["no-os-link", "eperm"],
+)
+@pytest.mark.parametrize("publish", ["first key", "restored key"])
+def test_a_filesystem_without_hard_links_is_named_and_overwrites_nothing(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    refusal: BaseException,
+    publish: str,
+) -> None:
+    path = tmp_path / "registration_key"
+
+    def hardlink_to(_self: Path, _target: Path) -> None:
+        raise refusal
+
+    monkeypatch.setattr(Path, "hardlink_to", hardlink_to)
+    with pytest.raises(NoHardLinksError, match="without hard links"):
+        if publish == "first key":
+            ensure_registration_key(path)
+        else:
+            restore_registration_key(path, "the-old-key")
+
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_another_link_failure_is_not_mistaken_for_the_filesystem(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def hardlink_to(_self: Path, _target: Path) -> None:
+        raise OSError(errno.EROFS, "Read-only file system")
+
+    monkeypatch.setattr(Path, "hardlink_to", hardlink_to)
+    with pytest.raises(OSError, match="Read-only") as raised:
+        ensure_registration_key(tmp_path / "registration_key")
+
+    assert not isinstance(raised.value, NoHardLinksError)

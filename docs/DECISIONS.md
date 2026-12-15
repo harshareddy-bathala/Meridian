@@ -7380,7 +7380,7 @@ D-023 makes `register` idempotent on the wire. A command is idempotent only if i
 
 | The directory holds | The command |
 |---|---|
-| credentials | sends nothing, says which station this is, exits 0; it needs no invite |
+| credentials | sends nothing, says which station this is, exits 0; it needs no invite and no `[profile]`, since it sends nothing to describe |
 | a registration key, no credentials | sends that key again: the retry of a registration whose answer was lost (D-023), or a station given an invite bound to it after losing its credentials (D-034) |
 | neither | writes a key first, then sends (D-023) |
 | credentials it cannot read | sends nothing and exits 1: registering would make a duplicate, and the file is looked at before it is moved |
@@ -7393,6 +7393,10 @@ D-023 makes `register` idempotent on the wire. A command is idempotent only if i
 **`--rotate` cannot change whether a station is simulated.** The credentials keep what the station registered as (D-127). A profile that now says otherwise is refused before sending.
 
 **The first key survives two concurrent first runs.** Codex's `fix/registration-key-race` publishes a new key by hard link, which succeeds only while the name is free. Two processes that both found no file therefore send the same key. It ships with this command, the first caller where two runs of one station are plausible: an operator and a provisioning script, or a retry while the first run is still waiting.
+
+**A key is on disk before its name is, and both before anything is sent.** D-023's promise is that a power cut after the request leaves the key. Closing a file is not that: a rename or a link can reach disk before the data it names. So each secret file is flushed and synced before it gets its name, and on POSIX its directory is synced afterwards. A sync that fails raises, and nothing is sent. A failed sync before a credentials replacement leaves the old file as it was.
+
+**A filesystem without hard links is named, not worked around.** A FAT partition or some network mounts cannot link. A rename there would publish the key, but it would also overwrite a key that a concurrent run wrote first, which is the guarantee the link exists for. The command stops before sending and says to keep the state directory on the station's own Linux filesystem. A closed prompt reads as no invite, and nothing is sent either.
 
 *Rejected: re-registering whenever the credentials are unreadable.* It is the failure D-023 exists to prevent, made by the command written to prevent it.
 

@@ -18,7 +18,9 @@ re-registration), D-034 (rotation binds to the station).
 
 from __future__ import annotations
 
+import errno
 import json
+import os
 import secrets
 import stat
 import tempfile
@@ -29,6 +31,7 @@ from pathlib import Path
 
 __all__ = [
     "REGISTRATION_KEY_BYTES",
+    "NoHardLinksError",
     "StationCredentials",
     "ensure_registration_key",
     "load_credentials",
@@ -93,6 +96,71 @@ class StationCredentials:
     """
 
 
+class NoHardLinksError(OSError):
+    """The state directory's filesystem cannot publish a file without a hard link.
+
+    A registration key is published by hard-linking a complete temporary file
+    to its name, which fails rather than replace a key another process wrote
+    first. A filesystem without hard links (FAT, some network and FUSE mounts)
+    cannot make that promise, and a rename would quietly break it, so the key is
+    not written there at all.
+    """
+
+
+_NO_LINK_ERRNOS = frozenset({errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP})
+"""What ``link(2)`` answers in a writable directory on a filesystem without
+hard links. The temporary file was just created there, so a permission error
+at this point is the filesystem's, not the directory's."""
+
+
+def _sync_directory(directory: Path) -> None:
+    """Make a new or renamed name in ``directory`` survive a power cut (D-023).
+
+    POSIX only: Windows cannot open a directory for ``fsync``, and its
+    filesystem journals names by itself.
+    """
+    if os.name != "posix":
+        return
+    descriptor = os.open(directory, os.O_RDONLY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def _publish_new(path: Path, temporary: Path) -> bool:
+    """Give ``temporary`` the name ``path`` only if it is free, durably.
+
+    Returns:
+        ``True`` if this call published it, ``False`` if the name was taken.
+
+    Raises:
+        NoHardLinksError: The filesystem cannot link, so nothing was published.
+    """
+    try:
+        path.hardlink_to(temporary)
+    except FileExistsError:
+        return False
+    except NotImplementedError as exc:
+        raise _no_hard_links(path) from exc
+    except OSError as exc:
+        if exc.errno in _NO_LINK_ERRNOS:
+            raise _no_hard_links(path) from exc
+        raise
+    _sync_directory(path.parent)
+    return True
+
+
+def _no_hard_links(path: Path) -> NoHardLinksError:
+    message = (
+        f"{path.parent} is on a filesystem without hard links, so {path.name} "
+        "cannot be written without risking one already there. Nothing was "
+        "sent. Keep the station's state directory on its own Linux filesystem "
+        "(ext4 on the Pi), not a FAT card partition or a network share"
+    )
+    return NoHardLinksError(message)
+
+
 @contextmanager
 def _staged_secret(path: Path, text: str) -> Iterator[Path]:
     """Prepare a complete, private file on the destination filesystem."""
@@ -106,6 +174,10 @@ def _staged_secret(path: Path, text: str) -> Iterator[Path]:
             cleanup.callback(temporary.unlink, missing_ok=True)
             temporary.chmod(SECRET_FILE_MODE)
             stream.write(text)
+            # On disk before it has a name: D-023 needs the key to survive a
+            # power cut, and a rename can reach disk before the data it names.
+            stream.flush()
+            os.fsync(stream.fileno())
         yield temporary
 
 
@@ -113,6 +185,7 @@ def _write_secret_file(path: Path, text: str) -> None:
     """Replace the previous credentials in one atomic rename."""
     with _staged_secret(path, text) as temporary:
         temporary.replace(path)
+    _sync_directory(path.parent)
 
 
 def ensure_registration_key(path: Path) -> str:
@@ -124,6 +197,10 @@ def ensure_registration_key(path: Path) -> str:
 
     Returns:
         The key, as the platform expects it in ``register``.
+
+    Raises:
+        NoHardLinksError: The filesystem cannot publish it without overwriting.
+        OSError: It could not be written and synced; nothing may be sent.
 
     Note:
         **Load and create are one function on purpose**, against the usual rule
@@ -143,9 +220,7 @@ def ensure_registration_key(path: Path) -> str:
     with _staged_secret(path, key) as temporary:
         # A hard link publishes the complete key only if the name is still free.
         # Both first boots must send the same key, even if both saw no file.
-        try:
-            path.hardlink_to(temporary)
-        except FileExistsError:
+        if not _publish_new(path, temporary):
             return path.read_text(encoding="utf-8").strip()
     return key
 
@@ -161,18 +236,17 @@ def restore_registration_key(path: Path, key: str) -> None:
     Raises:
         ValueError: A different key is already there. The two files disagree
             about who this station is, and neither may be guessed.
+        NoHardLinksError: The filesystem cannot publish it without overwriting.
     """
     with _staged_secret(path, key) as temporary:
-        try:
-            path.hardlink_to(temporary)
-        except FileExistsError:
+        if not _publish_new(path, temporary):
             held = path.read_text(encoding="utf-8").strip()
             if held != key:
                 message = (
                     f"{path} holds a different registration key from the one in "
                     "the credentials; neither can be chosen for you"
                 )
-                raise ValueError(message) from None
+                raise ValueError(message)
 
 
 def save_credentials(path: Path, credentials: StationCredentials) -> None:

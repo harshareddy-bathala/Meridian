@@ -8,8 +8,10 @@ registry would. The real platform's half of the same flows is
 
 from __future__ import annotations
 
+import errno
 import io
 import json
+import os
 import stat
 from collections.abc import Callable
 from pathlib import Path
@@ -162,6 +164,86 @@ def test_a_run_after_a_failed_one_sends_the_key_written_before_it(
 
     first, second = platform.bodies
     assert first["registration_key"] == second["registration_key"]
+
+
+def test_a_registered_station_answers_without_its_profile(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = write_config(tmp_path)
+    platform = Platform()
+    run(config, platform)
+    text = config.read_text(encoding="utf-8")
+    config.write_text(text[: text.index("[profile]")], encoding="utf-8")
+
+    assert run(config, platform, invite="") == 0
+
+    assert len(platform.bodies) == 1
+    assert "already registered as st_7fa3c1" in capsys.readouterr().out
+
+
+def test_a_key_that_cannot_reach_disk_sends_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def failing(_descriptor: int) -> None:
+        raise OSError(errno.EIO, "Input/output error")
+
+    monkeypatch.setattr(os, "fsync", failing)
+    platform = Platform()
+
+    assert run(write_config(tmp_path), platform) == 1
+
+    assert platform.bodies == []
+    assert "Input/output error" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("rotate", [False, True], ids=["first", "restoring"])
+def test_a_filesystem_without_hard_links_is_explained_and_sends_nothing(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    rotate: bool,
+) -> None:
+    config = write_config(tmp_path)
+    platform = Platform()
+    if rotate:
+        run(config, platform)
+        (tmp_path / "state" / "registration_key").unlink()
+    before = list(platform.bodies)
+
+    def hardlink_to(_self: Path, _target: Path) -> None:
+        raise NotImplementedError
+
+    monkeypatch.setattr(Path, "hardlink_to", hardlink_to)
+
+    assert run(config, platform, *(["--rotate"] if rotate else [])) == 1
+
+    assert platform.bodies == before
+    assert not (tmp_path / "state" / "registration_key").exists()
+    assert "without hard links" in capsys.readouterr().err
+
+
+def test_a_closed_prompt_sends_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    class Terminal(io.StringIO):
+        def isatty(self) -> bool:
+            return True
+
+    def closed(*_args: object, **_kwargs: object) -> str:
+        raise EOFError
+
+    monkeypatch.setattr(register_station.getpass, "getpass", closed)
+    platform = Platform()
+
+    code = register_station.main(
+        ["--config", str(write_config(tmp_path))],
+        http_transport=httpx.MockTransport(platform),
+        stdin=Terminal(),
+    )
+
+    assert code == 1
+    assert platform.bodies == []
+    assert "no invite was given" in capsys.readouterr().err
 
 
 def test_unreadable_credentials_stop_it_before_anything_is_sent(
