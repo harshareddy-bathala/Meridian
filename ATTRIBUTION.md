@@ -195,4 +195,6 @@ file exists to document.
             Copied: the Covenant's text, verbatim apart from that contact. CC BY
                   4.0 permits it with credit, which the file's own Attribution
                   section gives, linking the original
+
+2026-12-15  Read Raspberry Pi Ltd's Pi 5 and Active Cooler mechanical drawings (open mechanical drawings under raspberrypi.com/licensing/) and M.2 HAT+ product brief (CC BY-ND 4.0). Designed the tray, mounting posts, lid and checks independently from reference dimensions. No drawing or CAD file copied.
 ```
