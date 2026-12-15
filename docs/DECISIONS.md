@@ -7382,6 +7382,31 @@ still needs a recorded commissioning run with the installed rtl_sdr build.
 
 ---
 
+## D-396 — SatDump runs on the recording and declares selected files
+
+**2026-12-15 · proposed** · *Stage 40. Extends D-124, D-128 and D-176.*
+
+Keep the live recording independent of demodulation. A slow decode can run
+alongside the next capture, and the same samples can be replayed after a crash
+or a change of decoder. The operator installs SatDump separately. The
+`meridian-satdump` wrapper starts its offline Meteor-M LRPT pipeline inside
+the decoder's process group, so the station timeout covers both programs.
+
+The operator lists the exact product kinds and paths to retain. The wrapper
+requires whole I/Q pairs, an empty output directory, a successful exit and
+every named file present, nonempty and inside that directory. Only then does
+it publish the report by rename. A catalogue can exist with no usable frames.
+Until a real pass validates a reader, omit counts, detection times and signal
+measurements. D-122 reports the pass as `aborted` and D-176 keeps its products.
+Tests use a simulated recording and stand-ins for both external programs.
+
+Offline replay resolves input paths before the decoder changes directory.
+Its capture folders and capped product store both belong to the replay.
+Reusing the live store here could evict a station's only copy of a product.
+A fresh workspace also prevents recovery from handing over an older replay.
+
+---
+
 ## Open
 
 All four questions carried from `MSP-SPEC.md` §9 are now resolved.
@@ -7785,6 +7810,7 @@ All four questions carried from `MSP-SPEC.md` §9 are now resolved.
 | D-369 the data page and the public cut of an evidence package | `platform/src/meridian/public_precision.py`; `platform/src/meridian/datasets/{evidence_config,evidence_public,evidence_dataset,evidence_datasheet,evidence_index}.py`; `platform/src/meridian/cli_dataset.py`; `platform/src/meridian/api/public/{datasets,models/datasets,window_privacy,surface}.py`; `platform/src/meridian/config.py`; `deploy/{docker-compose.yml,.env.example,Dockerfile}`; `.dockerignore`; `deploy/front/{nginx.conf,snapshot-routes.txt}`; `deploy/tools/front_warm.py`; `dashboard/src/{Data,datasets,apiReference,credits,InlineParts,ReleaseNotes,releaseNotes,route,Nav,App}.ts(x)`; `dashboard/src/app.css`; `analysis/configs/dataset.toml.example`; `docs/{THREAT-MODEL,OPERATIONS}.md`; `tests/unit/{test_evidence_publish,test_evidence_config,test_public_privacy,test_front_warm,test_front_config}.py`; `tests/integration/test_public_datasets_endpoint.py` |
 | D-370 the station planner, and the batched coarse scan | `platform/src/meridian/api/public/{plan,plan_search,plan_model,models/plan,models/plan_model,surface}.py`; `platform/src/meridian/orbit/{pass_search,skyfield_service,range_rate}.py`; `platform/src/meridian/prediction/planner_file.py`; `platform/src/meridian/cli_model.py`; `platform/src/meridian/config.py`; `platform/src/meridian/api/rate_limits.py`; `platform/src/meridian/log_redaction.py`; `deploy/front/nginx.conf`; `deploy/{docker-compose.yml,.env.example}`; `dashboard/src/{Plan,plan,route,Nav,App,WaysIn}.ts(x)`; `dashboard/src/app.css`; `docs/{THREAT-MODEL,OPERATIONS}.md`; `tests/unit/{test_station_plan,test_pass_search,test_pass_windows_reference,test_public_privacy,test_front_config,test_log_redaction}.py`; `tests/integration/test_public_plan_endpoint.py`; `dashboard/src/plan.test.ts` |
 | D-395 physical RTL-SDR capture | `client/src/meridian_client/reception/{rtl_sdr,process_group,subprocess_decoder}.py`, `station_config.py`, `station_wiring.py`, `tests/unit/test_rtl_sdr.py` |
+| D-396 offline SatDump wrapper and replay isolation | `client/src/meridian_client/{satdump,replay}.py`, `client/pyproject.toml`, `tests/unit/{test_satdump,test_station_runners}.py`, `ATTRIBUTION.md` |
 
 **On the joint review.** `MSP-SPEC.md` required a joint review by all three team members before Phase 1 implementation began. That review did not take place as a meeting. D-012 through D-022 were written instead: every gap the review would have been convened to find is recorded above with its reasoning and its rejected alternative, and the specification is frozen at 0.1 by that written record.
 

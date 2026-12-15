@@ -206,3 +206,13 @@ file exists to document.
             Wrote: Meridian's receiver supervision, tuning checks and tests.
             Copied: none
 ```
+
+```
+2026-12-15  Offline SatDump wrapper
+            Read: SatDump CLI usage at https://docs.satdump.org/ and Meteor M
+                  pipeline names at https://github.com/SatDump/SatDump.Docs/blob/master/pipelines.rst,
+                  plus SatDump's sample format settings in satdump_cfg.json.
+                  SatDump and SatDump.Docs are GPL-3.0.
+            Wrote: Meridian's independent command wrapper, product checks and tests.
+            Copied: none
+```
