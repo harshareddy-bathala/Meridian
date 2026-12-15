@@ -46,11 +46,22 @@ flowchart TD
 
 # Where the build has got to
 
-*Snapshot taken 2026-11-14. The stages below are written as instructions and stay in that tense once built, so this is the one place that says which of them are behind you. If this note looks old, trust `git log` over it.*
+*Snapshot taken 2026-12-15. The stages below are written as instructions and stay in that tense once built, so this is the one place that says which of them are behind you. If this note looks old, trust `git log` over it.*
 
 **Stages 36 to 41 were added on 2026-11-07, after every earlier stage was built**: the platform in a cloud, monitored (36); the dashboard for readers who own no station (37); open imagery, placed and explained (38); the station owner's page (39); a real station joining (40); and first light and completion (41).
 
-**Stage 37's software is built** (2026-11-14). Its decisions are D-360 through D-370, D-370 taking the first of Stage 38's range, which now starts at D-371. `docs/OPERATIONS.md` § Publishing areas, § Publishing the success criteria, § Putting one on the data page and § Giving the station planner a model are its runbook, and it added no migration. Stage 38 is next.
+**Stage 38's software is built** (2026-12-15). Its decisions are D-371 through D-379, `docs/OPERATIONS.md` § Imagery is its runbook, and it added no migration. Stage 39 is next. Its range starts at D-381, because D-380 went to a dependency fix.
+- **The completion gate passes, run live on a stack built from this branch.** *For a published area, a scene fetched live from each source is shown with latitude and longitude marked, every marker explained and cited, a caption that regenerates, and downloads that open at the right place in a GIS tool; with every source unreachable, the page serves what was last published and says how old it is.*
+  - Bengaluru urban has a scene from all three sources. Bandipur forest and Mandya farmland have Landsat and the daily view. No Sentinel-2 pass covered either of them, and D-379 says why.
+  - Every GeoTIFF and world file reads back to its area's box. A second live refresh reproduced all seven scenes to the byte.
+  - `deploy/tools/imagery_check.py`: 248 of 248 checks in a browser, with axe WCAG 2.2 AA in both themes at 360 and 1280 px.
+  - With every source unreachable, the refresh changed nothing, and the gallery said how old each scene was.
+- **Owed, not done:**
+  - publishing the three areas and turning on `ingest-imagery` on the cloud host (D-379), which needs the host's operator;
+  - a command that removes a scene from the index once its area is taken down. The api already hides such scenes.
+- **Known limit:** an area a Sentinel-2 swath does not cover has no 10 m scene. Landsat's 30 m scene stands in.
+
+**Stage 37's software is built** (2026-11-14). Its decisions are D-360 through D-370, D-370 taking the first of Stage 38's range, which now starts at D-371. `docs/OPERATIONS.md` § Publishing areas, § Publishing the success criteria, § Putting one on the data page and § Giving the station planner a model are its runbook, and it added no migration.
 - **The completion gate passes, rehearsed on the demonstration stack.** *A reader with no station, in a browser, finds what is happening now, every pass's result, an area's changes, a plain report and a downloadable dataset, each on its own page, each labelled simulated or measured, and each served as a stale copy with the api stopped.*
   - `demo_rehearsal.py`, extended to every view, the planner and a 360 px screen: 52 checks passed and none failed, through the front of a stack built from this branch. With the api stopped, all six of the gate's pages were served as copies marked Not live, and each was live again once the api was back. The planner said no copy was kept.
   - The area shown was a stand-in summary. The dataset was a real public cut of the simulated fleet. Production publishes no area yet: that is the team's switch (D-366).
@@ -3665,7 +3676,7 @@ Depends on every earlier stage.
 - **Station 001 measured**: its LRPT frequency and frame interval confirmed, the §12.1 drill run on it, a real owner report delivered, and the first measured evidence package published with a persistent identifier.
 - **Every owed run**: the first live fetch of every source, a demonstration trial on live element sets, the archive backfill and the real-data model run, the fault-specification review (D-105), and the SC-8 and SC-9 fleets.
 - **Every proposed decision accepted or replaced** by the team, each recorded.
-- **The seventy-two hour run** on the Pi (D-198, D-257), closing the last acceptance clause.
+- **The seventy-two hour run** on a fresh arm64 cloud host of the platform's class (D-198, D-257, D-400), closing the last acceptance clause.
 - **Polish**: tests that read the database's clock against the wall clock rewritten, the platform image public for anyone to pull, an accessibility and policy pass over the site and the dashboard, and every page that says *waiting for first light* changed to what was measured.
 
 ## Completion gate

@@ -143,3 +143,17 @@ def test_offsite_copies_age_out() -> None:
     assert rule["Status"] == "Enabled"
     assert rule["Expiration"]["Days"] >= 180, "at least the six monthly dumps"
     assert rule["NoncurrentVersionExpiration"]["NoncurrentDays"] > 0
+
+
+def test_the_long_run_copy_leaves_before_the_deadline_from_the_same_image() -> None:
+    script = (AWS / "long-run-copy.sh").read_text()
+    offsite = (AWS / "meridian-offsite.service").read_text()
+    (image,) = set(re.findall(r"amazon/aws-cli:\S+@sha256:[0-9a-f]{64}", script))
+    assert image in offsite, "one pinned CLI for every copy off the host"
+    assert "/etc/meridian-long-run-deadline" in script, "stops waiting in time"
+    assert "s3 cp" in script and "rm" not in re.findall(r"s3 (\w+)", script)
+    assert "long-run/$id/" in script, "keyed by instance, so no upload replaces another"
+    unit = (AWS / "meridian-long-run-copy.service").read_text()
+    assert "ExecStart=/usr/local/sbin/meridian-long-run-copy" in unit
+    assert "EnvironmentFile=/etc/meridian/long-run-copy.env" in unit
+    assert "meridian-long-run-copy.service" in (AWS / "README.md").read_text()

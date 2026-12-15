@@ -48,7 +48,7 @@ The site's [How it works](https://meridian.org.in/how-it-works/) page walks thro
 
 ## Where it stands
 
-- **The software is built and tested.** Of the 42 conditions in [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md) that define it as complete, 41 are proven on every change. The last is a 72-hour run on the station's own computer.
+- **The software is built and tested.** Of the 42 conditions in [`docs/ACCEPTANCE.md`](docs/ACCEPTANCE.md) that define it as complete, 41 are proven on every change. The last is a 72-hour run on a cloud host of the class that runs the platform.
 - **A practice fleet of 50 simulated stations** runs the whole pipeline, faults included, for the demonstration. Everything it produces is labelled simulated, at every layer.
 - **Station 001 is being built.** Until it has received, no measured result is published, because there is none.
 - **The protocol is frozen at MSP 0.1.**

@@ -21,6 +21,7 @@ from meridian import __version__
 from meridian.api.dashboard import dashboard_directory, mount_dashboard
 from meridian.api.domain_collector import DomainCollector
 from meridian.api.errors import install_error_handlers, no_such_endpoint_response
+from meridian.api.imagery_files import router as imagery_files_router
 from meridian.api.msp import router as msp_router
 from meridian.api.owner.errors import install_owner_errors
 from meridian.api.owner.losses import router as owner_losses_router
@@ -139,6 +140,10 @@ def create_app() -> FastAPI:
     app.include_router(owner_reports_router)
     app.include_router(owner_losses_router)
     app.include_router(owner_receptions_router)
+    # A published scene's files, by an explicit route rather than a mount, so
+    # nothing the directory holds is served unless its manifest lists it, and
+    # no path outside the routes is claimed (D-091, D-376).
+    app.include_router(imagery_files_router)
 
     @app.get("/healthz")
     def healthz() -> JSONResponse:

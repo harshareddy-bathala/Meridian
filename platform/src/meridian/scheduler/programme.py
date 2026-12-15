@@ -17,13 +17,17 @@ The model is built from candidates already in canonical order and its rows are
 added sorted, and HiGHS runs on one thread with a fixed seed and a zero gap, so
 one set of candidates is one model and one answer.
 
-Reference: docs/DECISIONS.md D-035, D-166, D-167.
+Reference: docs/DECISIONS.md D-035, D-166, D-167, D-380.
 """
 
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+import os
+import sys
+import threading
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Literal
@@ -60,13 +64,45 @@ _TAKEN = 0.5
 tolerance, so equality with 1 is not the test."""
 
 
+_REDIRECT = threading.Lock()
+"""Held for the whole redirect. File descriptor 1 belongs to the process, so two
+solvers built at once would each save the other's redirect, and the second to
+restore would leave standard output pointed at standard error (D-380)."""
+
+
 def _highs() -> highspy.Highs:
     """A fresh solver instance.
 
     ``Highs.__init__`` is the one untyped call in highspy's otherwise typed
     surface, so it is made here and nowhere else.
+
+    From HiGHS 1.16 the constructor writes a two-line banner to file
+    descriptor 1, before ``output_flag`` can be set. Commands that print a
+    result on standard output (``meridian report build``, ``meridian schedule
+    replay``) would then print the banner first, so it is sent to standard
+    error for the length of the call, one construction at a time (D-380).
     """
-    return highspy.Highs()  # type: ignore[no-untyped-call]
+    with _REDIRECT, _stdout_to_stderr():
+        return highspy.Highs()  # type: ignore[no-untyped-call]
+
+
+@contextmanager
+def _stdout_to_stderr() -> Iterator[None]:
+    """Point file descriptor 1 at standard error, and back, around a C call.
+
+    Python's own buffer is flushed first, so what was printed before the call
+    still lands on standard output, in order. Nothing is discarded: a write
+    from another thread in the window goes to standard error, not nowhere.
+    """
+    if sys.stdout is not None:
+        sys.stdout.flush()
+    saved = os.dup(1)
+    try:
+        os.dup2(2, 1)
+        yield
+    finally:
+        os.dup2(saved, 1)
+        os.close(saved)
 
 
 def solver_version() -> str:
