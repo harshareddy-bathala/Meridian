@@ -7,9 +7,11 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict
 
 __all__ = [
+    "DeclareWindow",
     "OwnerAssignment",
     "OwnerHeartbeat",
     "OwnerStation",
+    "OwnerWindow",
     "SessionAnswer",
     "SignIn",
 ]
@@ -76,3 +78,21 @@ class OwnerAssignment(BaseModel):
     reason: str
     state: str
     simulated: bool
+
+
+class DeclareWindow(BaseModel):
+    """A window an owner declares: when the station will be away."""
+
+    model_config = ConfigDict(extra="forbid")
+    starts_at: datetime
+    ends_at: datetime
+
+
+class OwnerWindow(BaseModel):
+    """A declared window, standing or withdrawn."""
+
+    id: int
+    starts_at: datetime
+    ends_at: datetime
+    declared_at: datetime
+    withdrawn_at: datetime | None

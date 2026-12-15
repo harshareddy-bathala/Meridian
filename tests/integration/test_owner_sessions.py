@@ -186,3 +186,89 @@ def test_an_owner_sees_their_windows_to_the_second(
 
     assert window["assignment_id"] == "as_own_1"
     assert window["start_at"].startswith("2026-09-14T06:10:33")
+
+
+MAINTENANCE = "/owner/v1/station/maintenance"
+
+
+def test_an_owner_declares_lists_and_withdraws_a_window(
+    client: TestClient, key: tuple[str, int]
+) -> None:
+    client.post(SESSION, json={"key": key[0]}, headers=HEADER)
+    start = datetime.now(UTC) + timedelta(days=1)
+    window = {
+        "starts_at": start.isoformat(),
+        "ends_at": (start + timedelta(hours=6)).isoformat(),
+    }
+
+    unmarked = client.post(MAINTENANCE, json=window)
+    declared = client.post(MAINTENANCE, json=window, headers=HEADER)
+    listed = client.get(MAINTENANCE).json()
+    withdrawn = client.delete(f"{MAINTENANCE}/{declared.json()['id']}", headers=HEADER)
+    again = client.delete(f"{MAINTENANCE}/{declared.json()['id']}", headers=HEADER)
+
+    assert unmarked.status_code == 400
+    assert declared.status_code == 201
+    assert declared.headers["cache-control"] == "no-store"
+    assert [one["id"] for one in listed] == [declared.json()["id"]]
+    assert withdrawn.status_code == 204
+    assert again.status_code == 404
+    assert client.get(MAINTENANCE).json() == []
+
+
+@pytest.mark.parametrize(
+    ("start_in", "length", "words"),
+    [
+        (timedelta(days=1), timedelta(hours=-1), "end after it starts"),
+        (timedelta(days=-2), timedelta(hours=1), "already ended"),
+        (timedelta(days=1), timedelta(days=15), "at most 14 days"),
+        (timedelta(days=91), timedelta(hours=1), "at most 90 days ahead"),
+    ],
+)
+def test_a_window_out_of_bounds_is_refused_in_words(
+    client: TestClient,
+    key: tuple[str, int],
+    start_in: timedelta,
+    length: timedelta,
+    words: str,
+) -> None:
+    client.post(SESSION, json={"key": key[0]}, headers=HEADER)
+    start = datetime.now(UTC) + start_in
+    window = {
+        "starts_at": start.isoformat(),
+        "ends_at": (start + length).isoformat(),
+    }
+
+    answer = client.post(MAINTENANCE, json=window, headers=HEADER)
+
+    assert answer.status_code == 400
+    assert words in answer.json()["message"]
+
+
+def test_one_owner_cannot_withdraw_another_stations_window(
+    client: TestClient, rollback: Any, key: tuple[str, int]
+) -> None:
+    with rollback.cursor() as cur:
+        cur.execute(
+            "insert into stations (station_id, name, operator, lat_deg, lon_deg,"
+            " alt_m, token_sha256, registration_key_sha256)"
+            " values ('st_n3ighb', 'Neighbour', 'tests', 1.0, 2.0, 3.0, %s, %s)",
+            (b"\x08" * 32, b"\x09" * 32),
+        )
+    neighbour, _ = create_owner_key(rollback, Peppers(PEPPER), "st_n3ighb")
+    client.post(SESSION, json={"key": key[0]}, headers=HEADER)
+    start = datetime.now(UTC) + timedelta(days=1)
+    mine = client.post(
+        MAINTENANCE,
+        json={
+            "starts_at": start.isoformat(),
+            "ends_at": (start + timedelta(hours=2)).isoformat(),
+        },
+        headers=HEADER,
+    ).json()
+
+    client.post(SESSION, json={"key": neighbour}, headers=HEADER)
+    refused = client.delete(f"{MAINTENANCE}/{mine['id']}", headers=HEADER)
+
+    assert refused.status_code == 404
+    assert client.get(MAINTENANCE).json() == []
