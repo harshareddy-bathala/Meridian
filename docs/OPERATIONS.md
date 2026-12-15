@@ -1994,7 +1994,7 @@ The probe needs `METRICS_TOKEN`. The jobs process's metrics are on `JOBS_METRICS
 python deploy/tools/long_run.py --hours 72 --seed 4471 --out runs/long-72h --up --stations 10
 ```
 
-`--up` brings the stack up with the `sim` and `metrics` profiles. Run it under its own `--project-name`, with `API_PORT` and `GRAFANA_PORT` set, to keep it away from a stack already running. Pin `MERIDIAN_IMAGE` to a `sha-<commit>` tag, so the record names the software that ran (D-256). The Pi's own procedure is § The 72-hour acceptance run on the Pi, below.
+`--up` brings the stack up with the `sim` and `metrics` profiles. Run it under its own `--project-name`, with `API_PORT` and `GRAFANA_PORT` set, to keep it away from a stack already running. Pin `MERIDIAN_IMAGE` to a `sha-<commit>` tag, so the record names the software that ran (D-256). The acceptance run's own procedure is § The 72-hour acceptance run, below.
 
 **A run starts fresh.** An `--out` that holds a run is refused, and so is a project whose simulator volume already holds a ledger. Either would be judged as part of this run. Use a new `--out` and `--project-name`, or `docker compose down -v`.
 
@@ -2032,9 +2032,9 @@ Otherwise the report says *too short* or *failed*, and why.
 
 `--fault-gap-minutes` shortens the mean time between platform faults for a rehearsal: an hour is right for three days and too rare for two hours. On a laptop, keep the host awake with the lid closed and idle sleep inhibited, or the run fails as not unattended.
 
-### The 72-hour acceptance run on the Pi
+### The 72-hour acceptance run
 
-Stage 24's last acceptance item: *the platform survives a 72-hour unattended simulation* (`docs/ACCEPTANCE.md`). It runs on the Pi that will host the deployment, by an operator, never from a test or a chat. Budget three days and a quarter, and a Pi doing nothing else.
+Stage 24's last acceptance item: *the platform survives a 72-hour unattended simulation* (`docs/ACCEPTANCE.md`). It runs on a fresh arm64 cloud host of the class that runs the platform, by an operator, never from a test or a chat (D-400). `deploy/cloud/aws/README.md` § A host for the 72-hour run creates that host, deletes it afterwards, and copies the record off. Budget three days and a quarter, and a host doing nothing else. The steps below hold on any arm64 host, a Pi included. The cooling check applies only on a Pi, and skips elsewhere.
 
 **1. Pin the software and check the host.** In the checkout at `/opt/meridian`, on the commit you mean to accept:
 
@@ -2075,19 +2075,19 @@ The user needs to be in the `docker` group. `systemd-inhibit` keeps an idle Pi f
 - Grafana on `GRAFANA_PORT` shows the stack.
 - `runs/long-72h/samples.json` grows every fifteen minutes.
 
-Changing anything on the Pi, including the stack, during the run makes the run measure the change.
+Changing anything on the host, including the stack, during the run makes the run measure the change.
 
 **4. If it stops early.**
 - `systemctl --user stop meridian-long-run`, a lost session or a crash: the tool mends the fault it was injecting as it leaves.
 - To carry on, start the same unit with the same arguments and `--resume` in place of `--up`. The gap is recorded and shown in the report.
-- A Pi that rebooted resumes the same way. Its containers' restarts will be judged, as they should be.
+- A host that rebooted resumes the same way. Its containers' restarts will be judged, as they should be.
 - A run that finished but whose judgement failed for the tool's own reasons: `--judge-only` again from `runs/long-72h`.
 
 **5. Afterwards.** The tool exits 0 only if the run passed and was sealed. `runs/long-72h/report.json` says why it did not, if it did not, and names the sealed fault run. Bring both to the machine that builds reports, export a snapshot that covers the run, and build:
 
 ```sh
-rsync -a pi:/opt/meridian/runs/long-72h runs/
-rsync -a pi:/opt/meridian/data/datasets/faults/<hash12> data/datasets/faults/
+# from the cloud host's upload (deploy/cloud/aws/README.md), or by rsync from a Pi
+aws s3 cp s3://<the bucket>/long-run/long-72h.tgz - | tar -xz
 uv run meridian report build --snapshot <raw snapshot> --config analysis/configs/evaluation.toml.example \
   --seed 4471 --faults data/datasets/faults/<hash12>
 ```

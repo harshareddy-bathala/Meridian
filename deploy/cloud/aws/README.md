@@ -168,3 +168,60 @@ Credit is per account and cannot be moved, so the platform moves instead, by `do
 3. Copy the tunnel token across, then stop the old host's stack. The tunnel follows whichever connector is running.
 
 Stations notice nothing but a short gap, and they resend what was not acknowledged (D-129).
+
+## A host for the 72-hour run
+
+The acceptance run gets a host of its own, never the platform's (D-400): the same image, role and security group, a larger type that does not spend CPU credits, a disk that goes with it, and an end it cannot outlive. **It is created only on the operator's word, when the run is to start.** Steps 1 and 2 above are reused, and `$AMI`, `$SUBNET` and `$SG` are looked up as in step 3.
+
+**First, the type and its price.** An account on AWS's Free plan cannot launch an 8 GB Graviton type. Use an account on the paid plan, whose credits still apply. Read the current hourly price for the region before launching:
+
+```bash
+TYPE=m7g.large   # 2 vCPU, 8 GB, not burstable; m6g.large if it is not offered
+aws pricing get-products --region us-east-1 --service-code AmazonEC2 \
+  --filters Type=TERM_MATCH,Field=instanceType,Value=$TYPE Type=TERM_MATCH,Field=regionCode,Value=$AWS_REGION \
+            Type=TERM_MATCH,Field=operatingSystem,Value=Linux Type=TERM_MATCH,Field=tenancy,Value=Shared \
+            Type=TERM_MATCH,Field=preInstalledSw,Value=NA Type=TERM_MATCH,Field=capacitystatus,Value=Used \
+  --query 'PriceList[0]' --output text | python3 -c 'import json,sys; d=json.load(sys.stdin); t=next(iter(d["terms"]["OnDemand"].values())); print(next(iter(t["priceDimensions"].values()))["pricePerUnit"]["USD"], "USD an hour")'
+```
+
+Eighty hours of that, four days of a 40 GB gp3 volume and a public IPv4 address is the run's cost. Set a budget for the month of the run at the cap the team agreed, as in step 4, named `meridian-long-run`.
+
+**Launch it, set to delete itself.** The volume goes with the instance, there is no termination protection, and a shutdown from inside terminates it:
+
+```bash
+LR=meridian-long-run
+LRID=$(aws ec2 run-instances \
+  --image-id "$AMI" --instance-type "$TYPE" --subnet-id "$SUBNET" \
+  --security-group-ids "$SG" --associate-public-ip-address \
+  --iam-instance-profile Name="$NAME-ssm" \
+  --metadata-options HttpTokens=required,HttpEndpoint=enabled,HttpPutResponseHopLimit=1 \
+  --block-device-mappings '[{"DeviceName":"/dev/sda1","Ebs":{"VolumeSize":40,"VolumeType":"gp3","Encrypted":true,"DeleteOnTermination":true}}]' \
+  --instance-initiated-shutdown-behavior terminate \
+  --user-data file://deploy/cloud/aws/cloud-init.yaml \
+  --tag-specifications "ResourceType=instance,Tags=[{Key=Name,Value=$LR}]" \
+                       "ResourceType=volume,Tags=[{Key=Name,Value=$LR}]" \
+  --query 'Instances[0].InstanceId' --output text)
+aws ec2 wait instance-status-ok --instance-ids "$LRID"
+aws ssm start-session --target "$LRID"
+```
+
+On the host, before anything else, start the end of its life. Eighty hours covers the run, its settling and the copy:
+
+```bash
+sudo cloud-init status --wait
+sudo shutdown -h +4800      # 80 hours; the instance and its volume are then deleted
+lsblk -o NAME,SIZE,MOUNTPOINT   # the root is nvme0n1: EBS appears as NVMe on Nitro
+```
+
+Then run `docs/OPERATIONS.md` § The 72-hour acceptance run as `meridian` in `/opt/meridian`, from its pre-flight on. The stack uses development secrets: the host is unreachable from outside, and nothing on it is published.
+
+**Copy the record off before the end.** The role may write the offsite bucket and nothing else, so upload with the image the offsite service uses, and read it back with your own credentials:
+
+```bash
+tar -czf /tmp/long-72h.tgz -C /opt/meridian runs/long-72h data/datasets/faults
+docker run --rm --network host -e AWS_REGION -v /tmp:/tmp \
+  amazon/aws-cli:2.38.6@sha256:bdb0dd07c54dfc7fe6526387dcf23eaab269875a20d647ae4de8196ea04d6bd4 \
+  s3 cp /tmp/long-72h.tgz "s3://<the bucket>/long-run/long-72h.tgz"
+```
+
+Once it is copied, `sudo shutdown -h now` ends the host early. Afterwards, `aws ec2 describe-instances --filters Name=tag:Name,Values=$LR` should list it as `terminated`, and `aws ec2 describe-volumes --filters Name=tag:Name,Values=$LR` should list nothing.

@@ -3665,7 +3665,7 @@ Depends on every earlier stage.
 - **Station 001 measured**: its LRPT frequency and frame interval confirmed, the §12.1 drill run on it, a real owner report delivered, and the first measured evidence package published with a persistent identifier.
 - **Every owed run**: the first live fetch of every source, a demonstration trial on live element sets, the archive backfill and the real-data model run, the fault-specification review (D-105), and the SC-8 and SC-9 fleets.
 - **Every proposed decision accepted or replaced** by the team, each recorded.
-- **The seventy-two hour run** on the Pi (D-198, D-257), closing the last acceptance clause.
+- **The seventy-two hour run** on a fresh arm64 cloud host of the platform's class (D-198, D-257, D-400), closing the last acceptance clause.
 - **Polish**: tests that read the database's clock against the wall clock rewritten, the platform image public for anyone to pull, an accessibility and policy pass over the site and the dashboard, and every page that says *waiting for first light* changed to what was measured.
 
 ## Completion gate
