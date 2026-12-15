@@ -1,12 +1,20 @@
 # Station host only. See docs/OPERATIONS.md under Station reception.
 [Unit]
 Description=Meridian receive-only station
-After=network.target
+# Capture windows and the heartbeat's listening claim read the wall clock. A Pi
+# has no real-time clock, so wait for synchronisation before the first pass.
+# time-sync.target waits only if systemd-time-wait-sync (or chrony's
+# equivalent) is enabled; the runbook enables it.
+Wants=time-sync.target
+After=network.target time-sync.target
 
 [Service]
 Type=exec
 User=meridian-station
 Group=meridian-station
+# The rtl-sdr package's udev rules give the dongle to plugdev. The group must
+# exist, as it does on Debian and Raspberry Pi OS, or the unit will not start.
+SupplementaryGroups=plugdev
 StateDirectory=meridian-station
 StateDirectoryMode=0700
 WorkingDirectory=/var/lib/meridian-station

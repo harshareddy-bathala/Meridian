@@ -268,9 +268,22 @@ exit code 1 (D-024).
 
 Run the following from the repository root on the **station host**. Install
 Python 3.11 with venv support, `rtl_sdr` and SatDump 2 separately. Use a system
-Python accessible outside home directories. Check that the service account
-can read the USB receiver under the host's device rules. Grant the required
-device group to that account if necessary.
+Python accessible outside home directories.
+
+Three things on the host stand between the service and the dongle. First, keep
+the kernel's DVB-T driver off it: that driver claims an RTL2832U at plug-in, and
+`rtl_sdr` then fails with `usb_claim_interface error -6`. Second, the unit runs
+in `plugdev`, which the `rtl-sdr` package's udev rules give the device to. The
+group must exist, or the unit will not start. Third, the unit waits for
+`time-sync.target`, which holds only while a wait service is enabled. A Pi has no
+real-time clock, and a pass started on the wrong time is a pass missed.
+
+```bash
+sudo install -m 0644 deploy/station/blacklist-rtlsdr.conf /etc/modprobe.d/
+sudo modprobe -r dvb_usb_rtl28xxu 2>/dev/null || true   # or reboot
+getent group plugdev || sudo groupadd --system plugdev
+sudo systemctl enable systemd-time-wait-sync.service    # with systemd-timesyncd; chrony has its own
+```
 
 ```bash
 sudo useradd --system --user-group --home-dir /var/lib/meridian-station --shell /usr/sbin/nologin meridian-station
@@ -286,7 +299,23 @@ sudo systemctl daemon-reload
 
 These are first-install commands. Preserve existing configuration on upgrades.
 Set `station.base_url` to the platform. Check the unit's `PATH` for both
-external programs. Keep credentials under the service account's state directory.
+external programs. Check the dongle as the service account, which must find it
+and must not print `usb_claim_interface error`:
+
+```bash
+sudo -u meridian-station rtl_test -t
+```
+
+**Two checks only the real hardware can make**, before the first live pass:
+- **The DC spike.** The receiver tunes to the assignment's centre frequency, so
+  the LRPT carrier sits on the RTL-SDR's DC spike. Record one pass, look at its
+  spectrum, and decide whether SatDump's DC blocking for this pipeline is
+  enough or the receiver should tune with an offset. Record the choice in
+  `docs/DECISIONS.md`.
+- **SatDump's own words.** The wrapper calls the `meteor_m2-x_lrpt` pipeline on
+  a `baseband` input with `--samplerate` and `--baseband_format`. Check each name
+  against the installed SatDump's help. The stand-in used in tests cannot catch a
+  renamed flag. Keep credentials under the service account's state directory.
 Run the offline replay below as that account before starting the service.
 
 The example uses automatic gain. The assignment supplies the frequency.
