@@ -6,7 +6,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict
 
-__all__ = ["SessionAnswer", "SignIn"]
+__all__ = ["OwnerHeartbeat", "OwnerStation", "SessionAnswer", "SignIn"]
 
 
 class SignIn(BaseModel):
@@ -21,3 +21,35 @@ class SessionAnswer(BaseModel):
 
     station_id: str
     expires_at: datetime
+
+
+class OwnerHeartbeat(BaseModel):
+    """The client's last word: what it was doing and how well its clock agreed."""
+
+    sent_at: datetime
+    received_at: datetime
+    state: str
+    held_assignments: list[str]
+    listening_assignment_id: str | None
+    listening_satellite_id: str | None
+    listening_freq_hz: int | None
+    listening_mode: str | None
+    clock_offset_s: float | None
+    clock_uncertainty_s: float | None
+
+
+class OwnerStation(BaseModel):
+    """The owner's own station, at the precision it registered with, not published."""
+
+    station_id: str
+    name: str
+    operator: str
+    lat_deg: float
+    lon_deg: float
+    alt_m: float
+    location_precision_decimals: int
+    """What the public pages round this station's position to (D-082)."""
+    simulated: bool
+    registered_at: datetime
+    last_heartbeat_at: datetime | None
+    latest_heartbeat: OwnerHeartbeat | None
