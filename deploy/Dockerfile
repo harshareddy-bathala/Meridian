@@ -87,6 +87,9 @@ RUN python -m pip uninstall --yes --no-cache-dir pip setuptools wheel
 
 # Never run as root. The platform is publicly reachable by design.
 RUN useradd --create-home --uid 10001 meridian
+# Where the api keeps the products stations send (D-392). Made here, owned by
+# the platform, so a fresh named volume mounted on it starts with that owner.
+RUN mkdir -p /var/lib/meridian/products && chown meridian:meridian /var/lib/meridian/products
 
 WORKDIR /app
 COPY --from=build --chown=meridian:meridian /app/.venv /app/.venv

@@ -43,13 +43,30 @@ def test_only_the_dashboard_and_the_public_read_api_are_kept() -> None:
     assert keeping == {"= /", "/assets/", "/api/v1/", "= /openapi.json"}
 
 
+PRODUCT_UPLOADS = "/msp/v0/products/"
+"""MSP's one location of its own: a larger body, streamed through (D-392)."""
+
+
 def test_nothing_else_names_the_cache() -> None:
     """MSP, /metrics and /healthz fall to the catch-all, which keeps nothing."""
     conf = _conf()
     assert "proxy_cache " not in conf.replace("proxy_cache_path", "")
-    assert _locations(conf)["/"].strip() == "proxy_pass http://platform;"
+    locations = _locations(conf)
+    assert locations["/"].strip() == "proxy_pass http://platform;"
     for path in ("/msp", "/metrics", "/healthz"):
-        assert not any(arg.lstrip("=~ ").startswith(path) for arg in _locations(conf))
+        assert not any(
+            arg.lstrip("=~ ").startswith(path)
+            for arg in locations
+            if arg != PRODUCT_UPLOADS
+        )
+
+
+def test_product_uploads_are_streamed_through_and_never_kept() -> None:
+    body = _locations(_conf())[PRODUCT_UPLOADS]
+    assert SNAPSHOT_INCLUDE not in body
+    assert "proxy_pass http://platform;" in body
+    assert "proxy_request_buffering off;" in body
+    assert "client_max_body_size 65m;" in body
 
 
 def test_a_copy_is_served_only_when_the_api_does_not_answer() -> None:
