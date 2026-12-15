@@ -1617,6 +1617,72 @@ Nothing about an area is public until the team accepts D-326 (D-227). Until then
    The summary holds each active area's label, size and box, its series and changes, and the sources behind them: no note, no polygon, no reception count.
 3. **Publish**: set `AREAS_PUBLISHED=true` and `AREAS_SUMMARY=/published/areas.json` on the api. The team accepted D-326 on 2026-11-07 (D-366), so publishing is now each deployment's choice; the dashboard's areas and changes pages read what this serves.
 
+## Imagery
+
+The clearest recent scene over each published area, from three open archives, rendered with latitude and longitude drawn by our own code, every marker cited, and a caption that is also its alternative text (Stage 38, D-371 to D-379). Nothing here touches the database. A scene is a manifest and files under `PUBLISHED_DIR/imagery`, and the API serves what the index names.
+
+| Source | Class | What it gives | Credit |
+|---|---|---|---|
+| `sentinel2_l2a` | sharpest recent view, 10 m | Sentinel-2 L2A from Earth Search, no key | Copernicus, as its notice asks |
+| `landsat_c2_l2` | older record, 30 m | Landsat Collection 2 Level-2 from Planetary Computer, with an anonymous token per refresh, used in memory only | USGS, public domain |
+| `nasa_gibs` | daily wide view | the VIIRS true-colour mosaic, 250 m | GIBS's acknowledgement, word for word |
+
+Place names come from GeoNames `cities1000` for a box up to 50 km across, and Natural Earth above that, unless `[imagery.areas."<id>"] gazetteer` says otherwise. `meridian-ingest follow` keeps both files fresh in the raw store the two services share.
+
+### Setting it up on a host
+
+Imagery shows only published areas, so § Publishing areas comes first.
+
+1. **Re-read each source's terms page** before its first fetch on a new host (D-134, D-220). The pages are linked from `ATTRIBUTION.md`. Planetary Computer's renders only in a browser.
+2. **Settings.** Copy `[imagery]` and the two gazetteer sources from `deploy/ingest.live.toml.example` into `deploy/ingest.toml`. The `[imagery]` paths are as the container sees them. `max_bytes` defaults to 5 GiB, and each area's latest scene from each class is kept even above it (D-375).
+3. **The directory.** `PUBLISHED_DIR/imagery` must exist, owned by uid 10001. The rest of `PUBLISHED_DIR` is read-only to the service:
+   ```bash
+   sudo install -d -o 10001 -g 10001 "${PUBLISHED_DIR:-data/published}/imagery"
+   ```
+4. **The first refresh, by hand,** so that its log can be read before the timer takes over:
+   ```bash
+   compose -f deploy/docker-compose.ingest.yml build ingest-imagery
+   compose -f deploy/docker-compose.ingest.yml run --rm ingest-imagery meridian-ingest fetch --source geonames_cities1000
+   compose -f deploy/docker-compose.ingest.yml run --rm ingest-imagery meridian-ingest fetch --source natural_earth_places
+   compose -f deploy/docker-compose.ingest.yml run --rm ingest-imagery meridian-ingest imagery refresh
+   ```
+   For each area and source it prints the passes it read with their cloud over the area, and marks the chosen one with `*`. Each ends `published: …`, `already held as …`, or `no scene: …` with the reason.
+5. **The timer:** `compose -f deploy/docker-compose.ingest.yml up -d ingest-imagery` refreshes once a day. Its memory limit is 1 GB. A live refresh of three areas peaked at about 510 MiB (D-379).
+6. **Serve it:** set `IMAGERY_INDEX=/published/imagery/index.json` on the api, then run `compose up -d api`. With no index named, or no area published, `/api/v1/imagery` answers `not_yet_computed`.
+
+### Reading and checking
+
+| Task | Command |
+|---|---|
+| What is published | `meridian-ingest imagery list` |
+| Make a scene again from its inputs, offline | `meridian-ingest imagery verify <hash>` |
+| One area and one source, now | `meridian-ingest imagery refresh --area <id> --source <id>` |
+
+A refresh that finds the same picture, markers and caption as a listed scene writes nothing and prints `already held`. Two refreshes of an unchanged archive therefore show the rendering is reproducible from a fresh fetch.
+
+**Check it in a browser** after a deploy, through the front. The tool walks the Imagery page, every scene's viewer, every imaged area's page and Live, at 360 and 1280 px in both themes. It fails on a console error, a content-security-policy violation, an axe WCAG 2.2 AA violation, a sideways scroll, or a viewer without its picture and five downloads:
+
+```bash
+npm pack axe-core@4.10.3 && tar xzf axe-core-4.10.3.tgz package/axe.min.js
+uvx --with playwright python deploy/tools/imagery_check.py --base http://localhost:8080 --axe package/axe.min.js
+```
+
+**In GIS software,** the GeoTIFF opens in the right place, and so does the PNG beside its `.pgw` world file. Both are in WGS 84 (EPSG:4326).
+
+### When a source is down
+
+A source that cannot be reached is tried four times, logged as `could not be fetched`, and passed over. A refresh with every source down exits 1 and changes nothing. The index and every published scene stay as they were, the API serves them, and the gallery says when each was taken and how long ago it was published. The next day's refresh tries again, and nothing needs doing by hand.
+
+### When an area has no scene from a source
+
+`no scene: no pass read covers the box with valid pixels` means every recent pass left more than 1% of the box without data. A scene is one pass, and two passes are never joined (D-372). A box on the edge of a satellite's swath, or wider than the overlap of two neighbouring swaths, can have no Sentinel-2 scene while Landsat's wider swath covers it. The area's page shows each class that has a scene. A class with none is absent, never filled with a partial picture (D-379).
+
+### Taking an area down
+
+1. Publish a summary without the area, or stop publishing areas (§ Publishing areas). Once the api serves that, the area's scenes leave `/api/v1/imagery` and their files answer 404 (D-376).
+2. **Purge the edge cache.** Scene files are `immutable` for a year, so Cloudflare can go on serving them. Purge each of the area's scenes by prefix, `https://<host>/imagery/<hash>/`, in the Cloudflare dashboard, or purge everything.
+3. The scenes stay on disk and in the index, hidden by the api. Refreshes stop adding to them, because they image only published areas. The cap keeps each area's latest scene from each class whatever its size, so the last ones are not removed on their own. No command removes a scene from the index yet (D-379).
+
 ## Stored measurements and profiles
 
 What Stage 19 keeps, where each comes from, and how to read it (D-173 to D-178). Nothing here is dropped on a timer: raw heartbeats and observations are compressed after 7 days and kept (D-178).
