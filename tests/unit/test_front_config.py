@@ -121,3 +121,12 @@ def test_imagery_files_are_forwarded_and_never_kept() -> None:
     body = _directives(locations["/imagery/"])
     assert body == ["proxy_pass http://platform;", "proxy_max_temp_file_size 0;"]
     assert SNAPSHOT_INCLUDE not in locations["/imagery/"]
+
+
+def test_products_above_the_front_limit_get_an_msp_refusal() -> None:
+    locations = _locations(_conf())
+    assert "error_page 413 = @product_too_large;" in locations[PRODUCT_UPLOADS]
+    refusal = locations["@product_too_large"]
+    assert "default_type application/json;" in refusal
+    assert "return 400 " in refusal
+    assert '"error":"malformed"' in refusal
