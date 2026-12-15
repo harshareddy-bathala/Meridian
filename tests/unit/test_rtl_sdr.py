@@ -252,3 +252,48 @@ assert sys.argv[6:] == ['--samplerate', '1024000', '--baseband_format', 'cu8']
         "uri": f"station:products/{digest}",
     }
     assert (config.paths.products / digest).read_bytes() == content
+
+
+SLOW_CONFIRM = """
+import os, signal, sys, time
+from pathlib import Path
+signal.signal(signal.SIGINT, lambda *_: sys.exit(0))
+os.write(1, Path(os.environ['SIMULATED_PASS']).read_bytes())
+time.sleep(0.4)
+print('Sampling at 1024000 S/s.', file=sys.stderr, flush=True)
+print('Tuned to 137900000 Hz.', file=sys.stderr, flush=True)
+signal.pause()
+"""
+
+
+def test_confirmations_that_follow_the_samples_are_waited_for(
+    tmp_path, monkeypatch, plan
+):
+    """A slow host may write samples before rtl_sdr's two lines reach the log."""
+    stand_in(tmp_path, monkeypatch, SLOW_CONFIRM)
+    receiver = RtlSdrReceiver(StationClocks())
+
+    tuning = receiver.start(plan)
+    try:
+        assert receiver.alive()
+        assert tuning.centre_freq_hz == plan.centre_freq_hz
+    finally:
+        receiver.stop()
+
+
+def test_a_contradicting_tune_is_refused_without_waiting_out_the_deadline(
+    tmp_path, monkeypatch, plan
+):
+    stand_in(
+        tmp_path,
+        monkeypatch,
+        START.replace("137900000 Hz", "137100000 Hz") + WRITE + WAIT,
+    )
+    monkeypatch.setattr(rtl_sdr, "_START_TIMEOUT_S", 10.0)
+    receiver = RtlSdrReceiver(StationClocks())
+    began = time.monotonic()
+
+    with pytest.raises(CaptureRefusedError):
+        receiver.start(plan)
+
+    assert time.monotonic() - began < 5.0

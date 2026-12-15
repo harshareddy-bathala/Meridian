@@ -157,20 +157,36 @@ class RtlSdrReceiver:
 
 
 def _started(process: subprocess.Popen[bytes], tuning: Tuning, log: Path) -> int:
-    """Refuse a wrong tune even if rtl_sdr keeps producing samples."""
+    """Refuse a wrong tune even if rtl_sdr keeps producing samples.
+
+    Samples can reach the file before both confirmations reach the log, on a
+    slow host, so the log is read again until the deadline rather than once. A
+    confirmation that names another frequency or rate refuses at once.
+    """
+    wanted = (
+        f"Tuned to {tuning.centre_freq_hz} Hz.".encode(),
+        f"Sampling at {tuning.sample_rate_hz} S/s.".encode(),
+    )
     deadline = time.monotonic() + _START_TIMEOUT_S
     while time.monotonic() < deadline and process.poll() is None:
         size = tuning.recording_path.stat().st_size
         if size >= _SAMPLE_BYTES:
             lines = log.read_bytes().splitlines()
-            if (
-                f"Tuned to {tuning.centre_freq_hz} Hz.".encode() in lines
-                and f"Sampling at {tuning.sample_rate_hz} S/s.".encode() in lines
-                and process.poll() is None
-            ):
+            if _contradicted(lines, wanted):
+                break
+            if all(one in lines for one in wanted) and process.poll() is None:
                 return size
-            break
         time.sleep(0.02)
     raise CaptureRefusedError(
         "rtl_sdr did not confirm tuning and start recording, see receiver.stderr.log"
     )
+
+
+def _contradicted(lines: list[bytes], wanted: tuple[bytes, ...]) -> bool:
+    """Whether rtl_sdr confirmed a tune or a rate other than the one asked for."""
+    for line in lines:
+        for expected in wanted:
+            prefix = expected.rsplit(b" ", 2)[0]
+            if line.startswith(prefix + b" ") and line != expected:
+                return True
+    return False
