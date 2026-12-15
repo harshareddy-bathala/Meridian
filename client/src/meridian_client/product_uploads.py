@@ -45,6 +45,7 @@ __all__ = [
     "UploadQueue",
     "UploadRun",
     "Uploads",
+    "acknowledgement",
     "declared_products",
     "upload_next",
 ]
@@ -175,7 +176,7 @@ def _send(
     transport: MspTransport, queue: UploadQueue, sha256: str, content: bytes
 ) -> UploadRun:
     try:
-        transport.put_product(sha256, content)
+        acknowledgement(transport.put_product(sha256, content), sha256, len(content))
     except ProtocolError as exc:
         if exc.code == UNAUTHORIZED:
             return UploadRun(stop_reason=UNAUTHORIZED)
@@ -199,3 +200,30 @@ def _send(
     queue.discard(sha256)
     _log.info("product %s sent to the platform", sha256)
     return UploadRun(sent=sha256)
+
+
+def acknowledgement(
+    response: httpx.Response, sha256: str, size_bytes: int
+) -> dict[str, object]:
+    """The platform's acknowledgement of exactly these bytes, or a retryable error.
+
+    Only a ``200`` or ``201`` whose JSON object names this hash and this byte
+    count ends an upload. Anything else — an empty ``{}``, another hash, a
+    ``202``, a proxy's HTML page, a redirect — is a ``server_error``, so the
+    product stays queued rather than being dropped unsent (found by Codex).
+    """
+    try:
+        body = response.json()
+    except ValueError:
+        body = None
+    if (
+        response.status_code in (200, 201)
+        and isinstance(body, dict)
+        and body.get("sha256") == sha256
+        and isinstance(size := body.get("size_bytes"), int)
+        and not isinstance(size, bool)
+        and size == size_bytes
+    ):
+        return dict(body)
+    message = "The response did not acknowledge this product and byte count."
+    raise ProtocolError(response.status_code, "server_error", message)

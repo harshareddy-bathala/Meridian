@@ -252,3 +252,33 @@ def observation(sha: str) -> dict[str, object]:
         "started_at": started,
         "products": [declaration(sha)],
     }
+
+
+@pytest.mark.parametrize(
+    ("status", "body"),
+    [
+        (200, b"<html>offline</html>"),
+        (201, b"{}"),
+        (200, b"[]"),
+        (201, b'{"sha256":"other","size_bytes":1}'),
+        (200, b'{"sha256":"HASH","size_bytes":2}'),
+        (201, b'{"sha256":"HASH","size_bytes":true}'),
+        (200, b'{"sha256":"HASH","size_bytes":1.0}'),
+        (202, b'{"sha256":"HASH","size_bytes":1}'),
+        (307, b""),
+        (404, b'{"error":"not_found","message":"older platform"}'),
+    ],
+)
+def test_only_an_acknowledgement_of_these_bytes_ends_the_upload(
+    tmp_path: Path, status: int, body: bytes
+) -> None:
+    store, sha = kept(tmp_path, b"x")
+    queue = UploadQueue(tmp_path / "uploads")
+    queue.add(sha)
+
+    def answer(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(status, content=body.replace(b"HASH", sha.encode()))
+
+    with transport(Platform(answer)) as msp:
+        assert upload_next(msp, queue, store).sent is None
+    assert queue.pending() == [sha]

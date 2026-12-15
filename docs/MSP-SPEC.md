@@ -406,7 +406,7 @@ The acknowledgement:
 { "sha256": "9f2c…", "size_bytes": 4718592 }
 ```
 
-**`201` when this request stored the bytes, `200` when the platform already held them.** The body is the same either way. A product is named by its hash, so a resend is idempotent: the platform may answer it without reading the body. A station resends until it has either acknowledgement, as it does an observation (§6); `unknown_product` and `hash_mismatch` are final for that product, and resending the same bytes will not change them.
+**`201` when this request stored the bytes, `200` when the platform already held them.** The body is the same either way. A product is named by its hash, so a resend is idempotent: the platform may answer it without reading the body. A station resends until it has either acknowledgement, as it does an observation (§6); `unknown_product` and `hash_mismatch` are final for that product, and resending the same bytes will not change them. Only a `200` or `201` whose body names the hash and byte count the station sent is an acknowledgement. Anything else, including a proxy's page, is not, and the station sends again later.
 
 The platform keeps the bytes content-addressed and records that it holds them; it serves them to nobody under MSP. A platform that keeps no products answers every upload `unknown_product`.
 
