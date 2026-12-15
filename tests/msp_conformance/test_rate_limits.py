@@ -296,6 +296,39 @@ def test_rate_limits_off_means_no_limiter(monkeypatch: pytest.MonkeyPatch) -> No
     assert statuses == {404}
 
 
+SIGN_IN_BURST = 5
+OWNER_CLIENT_BURST = 60
+
+
+def test_owner_sign_in_has_a_strict_bucket_and_answers_uncached(
+    station_client: TestClient,
+) -> None:
+    """Five sign-ins, then one a minute (D-382); a read keeps its own bucket."""
+    for _ in range(SIGN_IN_BURST):
+        assert (
+            station_client.post("/owner/v1/session", json={"key": "x"}).status_code
+            != 429
+        )
+
+    refused = station_client.post("/owner/v1/session", json={"key": "x"})
+
+    assert refused.status_code == 429
+    assert refused.json()["error"] == "rate_limited"
+    assert refused.headers["cache-control"] == "no-store"
+    assert refused.headers["Retry-After"] == "60"
+    assert station_client.get("/owner/v1/session").status_code != 429
+
+
+def test_owner_reads_share_one_bucket_apart_from_the_public_one(
+    station_client: TestClient,
+) -> None:
+    for _ in range(OWNER_CLIENT_BURST):
+        station_client.get("/owner/v1/session")
+
+    assert station_client.get("/owner/v1/station").status_code == 429
+    assert station_client.get(PUBLIC_PATH).status_code == 404
+
+
 IMAGERY_PATH = "/imagery/0123456789ab/tiles/12/2918/1898.webp"
 IMAGERY_FILES_BURST = 200
 

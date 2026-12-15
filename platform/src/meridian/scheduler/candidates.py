@@ -38,6 +38,7 @@ from meridian.scheduler.reissue import next_revision, reopens
 from meridian.scheduler.schedule_config import ScheduleConfig
 from meridian.scheduler.station_chains import clears_declared_horizon, load_chains
 from meridian.store.element_sets import find_element_set_by_id
+from meridian.store.maintenance import find_standing_windows, overlaps
 from meridian.store.passes import StoredPass, find_passes_in_horizon
 from meridian.store.receiving_stations import ReceivingStation
 from meridian.store.satellites import (
@@ -62,6 +63,11 @@ __all__ = [
     "load_catalogue",
     "work_for_station",
 ]
+
+
+MAX_PASS = timedelta(hours=1)
+"""Longer than any pass: a pass acquired before the horizon ends may set after it,
+so windows are read that far past the end."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,6 +128,9 @@ class StationWork:
     passes_below_the_declared_horizon: list[int]
     """Left undecided rather than skipped: a skip is final (D-165), and a mask
     an operator corrects should give these passes back (D-175)."""
+    passes_in_declared_maintenance: list[int]
+    """Left undecided, as masked passes are: a withdrawn window gives them back
+    (D-384)."""
     already_decided: int
     """Passes in the horizon this configuration has closed: held, done or
     declined (D-171)."""
@@ -322,9 +331,16 @@ def work_for_station(
     facts_by_pass_id: dict[int, PassFacts] = {}
     unusable: list[int] = []
     masked: list[int] = []
+    maintained: list[int] = []
+    windows = find_standing_windows(
+        conn, station.station_id, request.start, request.end + MAX_PASS
+    )
 
     for stored in stored_passes:
         if stored.id in closed:
+            continue
+        if overlaps(windows, stored.aos, stored.los):
+            maintained.append(stored.id)
             continue
         transmitter = _first_receivable_transmitter(
             catalogue.transmitters_by_satellite.get(stored.satellite_id, ()),
@@ -360,6 +376,7 @@ def work_for_station(
         facts_by_pass_id=facts_by_pass_id,
         passes_without_a_usable_transmitter=unusable,
         passes_below_the_declared_horizon=masked,
+        passes_in_declared_maintenance=maintained,
         already_decided=len(closed),
         revisions={
             one.pass_id: next_revision(latest.get(one.pass_id)) for one in candidates

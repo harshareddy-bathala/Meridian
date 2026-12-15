@@ -50,6 +50,14 @@ flowchart TD
 
 **Stages 36 to 41 were added on 2026-11-07, after every earlier stage was built**: the platform in a cloud, monitored (36); the dashboard for readers who own no station (37); open imagery, placed and explained (38); the station owner's page (39); a real station joining (40); and first light and completion (41).
 
+**Stage 39's software is built** (2026-12-15). Its decisions are D-381 through D-385, and D-107 is settled as option (c). `docs/OPERATIONS.md` § Station owners is its runbook, and its migration is 0033. Stage 40 is next.
+- **The completion gate passes, on a local platform serving the built dashboard.** *An owner signs in with a key, sees their station in full and their reports, declares a maintenance window that changes the next schedule, and nothing about them is stored but the key's hash.*
+  - A key printed once by `meridian owner-key create` signed in. The page showed the position as registered, 12.971234, 77.591234, where the public record says 13.0, 77.6.
+  - A declared window left its passes undecided and took back held work. Withdrawing it gave the passes back to the next round (`test_schedule_run.py`).
+  - The owner tables hold a key hash, a session hash and window times. No column could hold a name or an address.
+  - The sign-in flow in Chromium raised no content-security-policy violation, and the page's script could not see the cookie.
+- **Owed, not done:** the receive chain's full warning history, and received images, which arrive with Stage 40's product transfer.
+
 **Stage 38's software is built** (2026-12-15). Its decisions are D-371 through D-379, `docs/OPERATIONS.md` § Imagery is its runbook, and it added no migration. Stage 39 is next. Its range starts at D-381, because D-380 went to a dependency fix.
 - **The completion gate passes, run live on a stack built from this branch.** *For a published area, a scene fetched live from each source is shown with latitude and longitude marked, every marker explained and cited, a caption that regenerates, and downloads that open at the right place in a GIS tool; with every source unreachable, the page serves what was last published and says how old it is.*
   - Bengaluru urban has a scene from all three sources. Bandipur forest and Mandya farmland have Landsat and the daily view. No Sentinel-2 pass covered either of them, and D-379 says why.

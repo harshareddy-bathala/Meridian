@@ -715,6 +715,13 @@ tr.selected {
   content: ", ";
 }
 
+/* An owner report, as sent: plain text, its own line breaks kept (D-383). */
+.report-body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+}
+
 /* Imagery (D-377): the gallery's cards, and one scene's viewer. */
 .scene-grid {
   display: grid;

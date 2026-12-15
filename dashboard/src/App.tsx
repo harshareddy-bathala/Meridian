@@ -7,6 +7,7 @@ import { ChangesView } from "./Changes";
 import { ImageryView } from "./Imagery";
 import { Nav } from "./Nav";
 import { DataView } from "./Data";
+import { OwnerView } from "./Owner";
 import { PlanView } from "./Plan";
 import { ReportsView } from "./Reports";
 import { ResultsView } from "./Results";
@@ -120,6 +121,7 @@ const VIEWS: Record<Route["view"], (route: Route, go: Go) => ReactElement> = {
   reports: () => <ReportsView />,
   data: () => <DataView />,
   plan: () => <PlanView />,
+  owner: () => <OwnerView />,
   kiosk: (_, go) => <Kiosk go={go} />,
 };
 
