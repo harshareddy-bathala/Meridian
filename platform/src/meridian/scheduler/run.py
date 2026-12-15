@@ -129,6 +129,8 @@ class ScheduleReport:
     solver: SolverRun | None = None
     history_as_of: datetime | None = None
     """How recent the history the model read was; ``None`` without one."""
+    passes_in_declared_maintenance: tuple[int, ...] = ()
+    """Left undecided because an owner declared the station away (D-384)."""
 
 
 class ScheduleInvalidError(RuntimeError):
@@ -153,6 +155,7 @@ class _Gathered:
     already_decided: int = 0
     unusable: list[int] = field(default_factory=list)
     masked: list[int] = field(default_factory=list)
+    maintained: list[int] = field(default_factory=list)
     unavailable: list[str] = field(default_factory=list)
     deferred: int = 0
     revoked: int = 0
@@ -188,6 +191,7 @@ def _gather(
         work = work_for_station(conn, orbit, station, catalogue, request)
         gathered.unusable.extend(work.passes_without_a_usable_transmitter)
         gathered.masked.extend(work.passes_below_the_declared_horizon)
+        gathered.maintained.extend(work.passes_in_declared_maintenance)
         gathered.already_decided += work.already_decided
         if not available:
             gathered.unavailable.append(station.station_id)
@@ -268,6 +272,7 @@ def run_schedule(
         rows_written=0,
         passes_without_a_usable_transmitter=tuple(gathered.unusable),
         passes_below_the_declared_horizon=tuple(gathered.masked),
+        passes_in_declared_maintenance=tuple(gathered.maintained),
         already_decided=gathered.already_decided,
         stations_unavailable=tuple(gathered.unavailable),
         passes_deferred=gathered.deferred,

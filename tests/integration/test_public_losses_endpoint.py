@@ -211,3 +211,40 @@ def test_a_cursor_from_another_endpoint_is_refused(client: TestClient) -> None:
 
     assert response.status_code == 400
     assert response.json()["error"] == "invalid_query"
+
+
+@pytest.fixture
+def owner_client(
+    database_url: str, rollback: Any, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[TestClient]:
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    monkeypatch.setenv("TOKEN_HASH_PEPPER", "owner-losses-pepper")
+    app = create_app()
+    app.dependency_overrides[get_connection] = lambda: rollback
+    with TestClient(app, base_url="https://testserver") as started:
+        yield started
+
+
+def test_the_owner_reads_the_same_loss_unrounded_and_the_public_does_not(
+    client: TestClient, owner_client: TestClient, schedule_rows: Any
+) -> None:
+    """D-383: what the public list rounds and drops, the station's owner sees."""
+    from meridian.registry.pepper_rotation import Peppers
+    from meridian.store.owner_keys import create_owner_key
+
+    schedule_rows.station(STATION, simulated=True)
+    lost(schedule_rows, "as_loss_owned", AOS)
+    key, _ = create_owner_key(
+        schedule_rows.conn, Peppers("owner-losses-pepper"), STATION
+    )
+    owner_client.post(
+        "/owner/v1/session", json={"key": key}, headers={"X-Meridian-Owner": "1"}
+    )
+
+    [published] = client.get("/api/v1/losses").json()["items"]
+    [owned] = owner_client.get("/owner/v1/station/losses").json()
+
+    assert owned["tested"] == CANDIDATES
+    assert owned["window_start"].startswith("2026-10-30T06:04:17")
+    assert published["window_start"] == "2026-10-30T06:04:00Z"
+    assert published["tested"][0]["support"] == 0.73, "rounded for the public"

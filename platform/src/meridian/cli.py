@@ -45,6 +45,7 @@ from meridian.cli_invite import run_invite
 from meridian.cli_jobs import add_jobs_parser, run_jobs
 from meridian.cli_model import add_model_parser, run_model
 from meridian.cli_notify import add_notify_parser, run_notify
+from meridian.cli_owner import add_owner_key_parser, run_owner_key
 from meridian.cli_passes import run_passes
 from meridian.cli_profiles import add_profiles_parser, run_profiles
 from meridian.cli_regions import add_regions_parser, run_regions
@@ -288,6 +289,7 @@ def _build_parser() -> argparse.ArgumentParser:
     _add_invite_parser(subcommands)
     _add_catalogue_parser(subcommands)
     _add_station_parser(subcommands)
+    add_owner_key_parser(subcommands)
     _add_passes_parser(subcommands)
     add_schedule_parser(subcommands)
     add_serve_parser(subcommands)
@@ -318,6 +320,7 @@ NEEDS_ACTION = frozenset(
         "jobs",
         "model",
         "notify",
+        "owner-key",
         "passes",
         "regions",
         "reliability",
@@ -346,6 +349,7 @@ IMPLEMENTED: dict[str, Callable[[argparse.Namespace], int]] = {
     "jobs": run_jobs,
     "model": run_model,
     "notify": run_notify,
+    "owner-key": run_owner_key,
     "passes": run_passes,
     "regions": run_regions,
     "reliability": run_reliability,

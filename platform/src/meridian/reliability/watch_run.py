@@ -216,9 +216,10 @@ class _Run:
                 self.raised.append(label)
                 self.open_now[(chain[0], chain[1])] = written
         elif warning is not None and judgement.clears:
-            if clear_warning(
+            cleared = clear_warning(
                 self.conn, warning, at=self.now, shortfall_db=judgement.shortfall_db
-            ):
+            )
+            if cleared:
                 self.cleared.append(label)
                 del self.open_now[(chain[0], chain[1])]
 
