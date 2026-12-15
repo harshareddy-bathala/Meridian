@@ -1148,3 +1148,34 @@ def test_a_withdrawn_window_gives_the_pass_back(
 
     assert report.passes_in_declared_maintenance == ()
     assert report.scheduled == 1
+
+
+def test_a_window_declared_over_held_work_takes_it_back_for_good(
+    rollback: Any, network: dict[str, int]
+) -> None:
+    """Revoked for maintenance (D-385); the station naming it does not undo that."""
+    from meridian.store.revocations import reinstate_named
+
+    with rollback.cursor() as cur:
+        _insert_pass(
+            cur, network[METEOR], satellite_id=METEOR, at_minute=0, max_elevation_deg=40
+        )
+    run_schedule(rollback, SkyfieldOrbitService(), a_request())
+    (held,) = rollback.execute(
+        "select assignment_id from assignments where decision = 'scheduled'"
+    ).fetchone()
+
+    _maintain(rollback, 0, 30)
+    named = reinstate_named(
+        rollback, STATION, named=[held], now=HORIZON_START - timedelta(minutes=30)
+    )
+
+    row = rollback.execute(
+        "select state, revoked_reason from assignments where assignment_id = %s",
+        (held,),
+    ).fetchone()
+    assert tuple(row) == ("revoked", "maintenance")
+    assert named == 0
+    again = run_schedule(rollback, SkyfieldOrbitService(), a_request())
+    assert again.scheduled == 0
+    assert len(again.passes_in_declared_maintenance) == 1

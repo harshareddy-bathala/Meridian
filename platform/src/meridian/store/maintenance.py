@@ -70,8 +70,16 @@ def declare_window(  # noqa: PLR0913 — keyword-only, one per column
     ends_at: datetime,
     now: datetime,
 ) -> MaintenanceWindow:
-    """Record a window; the table's checks refuse one that ends first or is too long."""
-    with conn.cursor(row_factory=class_row(MaintenanceWindow)) as cur:
+    """Record a window, and take back the station's work in it not yet begun.
+
+    One transaction: a window that stood without its revocations would leave the
+    station holding passes its owner said it would miss (D-385). The table's
+    checks refuse a window that ends first or is too long.
+    """
+    with (
+        conn.transaction(),
+        conn.cursor(row_factory=class_row(MaintenanceWindow)) as cur,
+    ):
         cur.execute(
             "insert into maintenance_windows"
             " (station_id, starts_at, ends_at, declared_at, declared_by_key_id)"
@@ -79,8 +87,43 @@ def declare_window(  # noqa: PLR0913 — keyword-only, one per column
             (station_id, starts_at, ends_at, now, owner_key_id),
         )
         row = cur.fetchone()
-    assert row is not None
+        assert row is not None
+        _revoke_in(conn, row, now)
     return row
+
+
+def _revoke_in(conn: Connection, window: MaintenanceWindow, now: datetime) -> None:
+    """``issued|held -> revoked`` for scheduled work overlapping ``window``.
+
+    Only work not yet begun: a pass already under way is the station's, and is
+    classified as whatever it turns out to be.
+    """
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            with changed as (
+                update assignments
+                set state = 'revoked', revoked_reason = 'maintenance',
+                    revoked_at = %(now)s
+                where station_id = %(station)s
+                  and decision = 'scheduled'
+                  and state in ('issued', 'held')
+                  and start_at > %(now)s
+                  and start_at < %(ends)s and end_at > %(starts)s
+                returning assignment_id, station_id, revoked_at
+            )
+            insert into assignment_revocations
+                (assignment_id, station_id, event, reason, at)
+            select assignment_id, station_id, 'revoked', 'maintenance', revoked_at
+            from changed
+            """,
+            {
+                "now": now,
+                "station": window.station_id,
+                "starts": window.starts_at,
+                "ends": window.ends_at,
+            },
+        )
 
 
 def withdraw_window(

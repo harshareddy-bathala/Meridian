@@ -64,3 +64,16 @@ create table maintenance_windows (
 
 create index maintenance_windows_standing
     on maintenance_windows (station_id, starts_at) where withdrawn_at is null;
+
+-- A declared window takes back the station's work in it that has not begun
+-- (D-385): revoked, so never the station's miss (D-171), with its own reason so
+-- an owner's absence is not mistaken for the station going offline.
+alter table assignments
+    drop constraint assignment_revoked_reason,
+    add constraint assignment_revoked_reason
+        check (revoked_reason in ('declined', 'offline', 'maintenance'));
+
+alter table assignment_revocations
+    drop constraint assignment_revocations_reason_check,
+    add constraint assignment_revocations_reason_check
+        check (reason in ('declined', 'offline', 'maintenance'));
