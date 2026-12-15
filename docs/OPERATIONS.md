@@ -146,6 +146,8 @@ The platform's CLI is in the image, so `compose exec api meridian …` runs it a
 | List invites | `compose exec api meridian invite list` |
 | Recover a station that got 401 | `compose exec api meridian invite create --label <who> --for-station <station_id>` (D-034) |
 | Shut a station out | `compose exec api meridian station revoke --station-id <station_id>` |
+| Give a station's owner a key | `compose exec -T api meridian owner-key create --station-id <station_id>` — prints the key once; § Station owners |
+| List or revoke owner keys | `compose exec api meridian owner-key list [--station-id <id>]`, `… owner-key revoke --key-id <n>` |
 | Rotate a platform secret | `python deploy/tools/rotate_secret.py rotate <name>` — § Rotating secrets |
 | Load satellites | `compose exec api meridian catalogue load --file deploy/catalogue/development.json` |
 | Migration status | `compose exec api meridian db status` — exit 0 only when at head |
@@ -1045,6 +1047,42 @@ compose exec notifications ls /var/lib/meridian/report-sink
 compose exec notifications cat /var/lib/meridian/report-sink/<id>.txt
 compose exec api meridian notify regenerate <id>
 ```
+
+---
+
+## Station owners
+
+An owner reads their own station in full and declares when it will be away, at `#/owner` on the dashboard. The page shows the position as registered, not rounded, the latest heartbeat, each coming window to the second, and the maintenance windows. Nothing about the owner is held: a key is bound to a station, not to a person, and carries no name, address or note.
+
+Decisions this section puts into practice: D-381 to D-385.
+
+### Giving an owner a key
+
+```sh
+compose exec -T api meridian owner-key create --station-id st_… > owner-key.txt
+```
+
+The key, beginning `mok_`, is the file's only line. The command prints the key's number to the terminal. Hand the key over the way an invite is handed over, never in a chat, ticket or commit, and delete the file once it has been received. A station may have several keys, one for each person who should see it. Each is revoked on its own.
+
+### When a key leaks, or someone should no longer see the station
+
+```sh
+compose exec api meridian owner-key list --station-id st_…
+compose exec api meridian owner-key revoke --key-id <n>
+```
+
+Revoking ends every session the key opened at once. A maintenance window it declared stays, naming the key. Issue a new key if the owner should keep access.
+
+### What maintenance does
+
+- A pass that touches a standing window is not scheduled. It is left undecided, so withdrawing the window gives it back to the next round (D-384).
+- Declaring a window takes back the station's scheduled work in it that has not begun, with reason `maintenance` (D-385). A station that still names such work in its heartbeat does not get it back. `meridian reliability explain <assignment id>` shows the revocation.
+- None of it counts against the station. A pass whose work was taken back is `station_unavailable`, never a miss.
+- Windows last at most fourteen days and start within ninety. A station leaving for longer is the operator's matter: `meridian station revoke`.
+
+### Signing in
+
+The page asks for the key once and sets a cookie that lasts twelve hours at most. It is readable only by the platform and sent only to this site. Signing out ends the session on the platform as well. If the page answers "Too many requests", wait the minute it names: sign-in allows five tries, then one a minute.
 
 ---
 
