@@ -633,3 +633,20 @@ def test_only_faults_the_ledger_never_opened_count_as_skipped(
 
     assert tools.run.opened(ledger) == 2
     assert tools.run.opened(tmp_path / "none.jsonl") == 0
+
+
+def test_root_mounted_by_the_kernel_is_judged_by_its_disk(
+    tools: SimpleNamespace,
+) -> None:
+    """Ubuntu's cloud image and Raspberry Pi OS list their root as ``/dev/root``."""
+    check = tools.preflight
+    link = "../../devices/pci0000:00/0000:00:04.0/nvme/nvme0/nvme0n1/nvme0n1p1"
+    card = "../../devices/platform/emmc2bus/mmc_host/mmc0/block/mmcblk0/mmcblk0p2"
+
+    on_nvme = check.named_device("/dev/root", link)
+    on_card = check.named_device("/dev/root", card)
+
+    assert check.database_disk(on_nvme, "aarch64").status == "pass"
+    assert check.database_disk(on_card, "aarch64").status == "fail"
+    assert check.named_device("/dev/root", None) == "/dev/root"
+    assert check.named_device("/dev/nvme0n1p1", card) == "/dev/nvme0n1p1"

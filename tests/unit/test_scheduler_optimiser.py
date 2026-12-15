@@ -10,7 +10,10 @@ from __future__ import annotations
 
 import itertools
 import math
+import os
 import random
+import threading
+import time
 from datetime import UTC, datetime, timedelta
 
 import highspy
@@ -21,6 +24,7 @@ from meridian.scheduler import (
     Candidate,
     Commitment,
     ScoredCandidate,
+    programme,
 )
 from meridian.scheduler.conflict_rejection import select_without_conflict
 from meridian.scheduler.constraints import (
@@ -117,6 +121,50 @@ def test_the_run_says_what_solved_it() -> None:
     assert result.run.bound == pytest.approx(result.run.objective)
     assert result.run.time_limit_s == QUICK.time_limit_s
     assert result.run.detail is None
+
+
+def test_solving_writes_nothing_on_standard_output(
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    """HiGHS 1.16 announces itself on fd 1 when constructed (D-380).
+
+    A command that prints its result there, such as a report build, would
+    otherwise print the banner first. What was printed before is kept, in order.
+    """
+    print("before")
+    optimise([scored(a_pass(1, at_minute=0), 10.0)], rules=FIXED, settings=QUICK)
+    print("after")
+
+    out, _ = capfd.readouterr()
+    assert out == "before\nafter\n"
+
+
+def test_two_solvers_built_at_once_leave_standard_output_where_it_was(
+    capfd: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The redirect is serialised: overlapping callers cannot swap fd 1 (D-380)."""
+    entered = threading.Event()
+    release = threading.Event()
+
+    def slow_highs() -> object:
+        entered.set()
+        release.wait(timeout=5)
+        return object()
+
+    monkeypatch.setattr(programme.highspy, "Highs", slow_highs)
+    first = threading.Thread(target=programme._highs)
+    second = threading.Thread(target=programme._highs)
+    first.start()
+    assert entered.wait(timeout=5)
+    second.start()
+    time.sleep(0.1)  # unserialised, the second would now be inside its redirect
+    release.set()
+    first.join(timeout=5)
+    second.join(timeout=5)
+
+    os.write(1, b"final\n")
+    out, _ = capfd.readouterr()
+    assert out.endswith("final\n")
 
 
 def test_no_candidates_is_an_empty_optimal_schedule() -> None:

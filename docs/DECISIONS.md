@@ -7027,6 +7027,8 @@ It is a development dependency, and it is not in the served bundle. The patterns
 
 *Rejected: dismissing the alert as tolerable.* It was the fallback if the tools had broken under 11. They did not.
 
+**Amended 2026-12-11.** Advisories published since reach minimatch 11.0.0 to 11.0.7 (quadratic compile time, `escape()` mismatches, an unbounded pattern cache), so the override's floor is now `^11.0.8`. Others reach cross-spawn below 7.1.1 (command and argument injection on Windows), which `eslint` takes at `^7.0.6`; the lockfile now resolves 7.1.2 with no override. Both are development dependencies and neither is in the served bundle. The scheduled Security run of 2026-12-07 failed on them in `dashboard-dependencies`.
+
 ---
 
 ## D-352 — Ingest runs in an image and a container of its own, added by an override file the platform never needs
@@ -7681,6 +7683,22 @@ Part 9 closes Stage 38 against its gate: *a scene fetched live from each source 
 
 ---
 
+## D-380 — HiGHS's start-up banner goes to standard error, not standard output
+
+**2026-12-15 · proposed** · *`meridian/scheduler/programme.py` (`_highs`), and its test; the Python dependency group of #133. Stage 38 reserved D-371–D-379, so this takes the first number after them. Applies D-166 and D-167.*
+
+From highspy 1.16.0, constructing `highspy.Highs()` writes two lines (`Running HiGHS 1.16.0 …` and a third-party notice) to file descriptor 1. It happens in the C++ constructor, before any option can be set, so `output_flag = False` (D-167's settings) does not stop it, and no environment variable does either. Every command that prints its result on standard output and solves on the way inherits the banner ahead of the result. Three reproducibility tests caught it: `meridian report build` and `meridian schedule replay` printed the banner where the run's name was expected.
+
+**Decision.** `_highs()`, already the one place a solver is made, points file descriptor 1 at standard error for the length of the constructor call and puts it back afterwards. Python's own buffer is flushed first, so what was printed before stays in order on standard output. The banner still appears, on standard error, beside the logs. A test holds that solving prints nothing on standard output and keeps what was printed around it. **The redirect is serialised** by a module-level lock held across the flush, the `dup`, the redirect, the constructor and the restore. File descriptor 1 belongs to the process, so two solvers built at once would otherwise each save the other's redirect, and the last to restore would leave standard output pointed at standard error. A second test builds two overlapping solvers and checks that a final write still reaches standard output.
+
+*Rejected: holding highspy below 1.16.* It leaves the banner for whoever lifts the pin, and Dependabot would offer the same update every week.
+
+*Rejected: sending the banner to `/dev/null`.* A write from another thread in that instant would be lost rather than moved, and the banner names the solver build, which is worth having in a log.
+
+*Rejected: one solver instance per process.* The banner would still print once, before the first result.
+
+---
+
 ## Open
 
 All four questions carried from `MSP-SPEC.md` §9 are now resolved.
@@ -8092,6 +8110,7 @@ All four questions carried from `MSP-SPEC.md` §9 are now resolved.
 | D-377 the Imagery page: Meridian's own pictures apart, every marker from the manifest | `dashboard/src/{imagery,Imagery,SceneMap,graticule,route,Nav,App}.ts(x)`; `dashboard/src/app.css`; `deploy/front/snapshot-routes.txt`; `dashboard/src/{imagery,route,views,snapshotRoutes}.test.ts(x)`; `dashboard/src/fixtures-imagery.test-data.ts` |
 | D-378 a scene says whether it is simulated; the demo's scene; imagery on areas, changes and the site | `ingest/src/meridian_ingest/imagery/{demo,sources,caption,build,publish,model_checks,model_manifest,model_index,model}.py`; `ingest/src/meridian_ingest/{cli_imagery,cli_imagery_run}.py`; `platform/src/meridian/api/public/{imagery,models/imagery}.py`; `dashboard/src/{imagery,Imagery,Areas,Changes}.ts(x)`; `deploy/{docker-compose.demo.yml,front/snapshot-routes.txt}`; `deploy/tools/{demo_imagery,demo_rehearsal,front_warm}.py`; `pyproject.toml`; `site/{areas,data}/index.html`; `site/tools/content_checks.py`; `docs/{THREAT-MODEL,OPERATIONS}.md` |
 | D-379 the three areas first; Stage 38's gate run live and in a browser; no scene where a swath does not cover | `docs/OPERATIONS.md`; `deploy/tools/imagery_check.py`; `pyproject.toml`; `docs/SOFTWARE-IMPLEMENTATION-ROADMAP.md` |
+| D-380 HiGHS's banner to standard error | `platform/src/meridian/scheduler/programme.py`; `tests/unit/test_scheduler_optimiser.py`; `uv.lock` |
 
 **On the joint review.** `MSP-SPEC.md` required a joint review by all three team members before Phase 1 implementation began. That review did not take place as a meeting. D-012 through D-022 were written instead: every gap the review would have been convened to find is recorded above with its reasoning and its rejected alternative, and the specification is frozen at 0.1 by that written record.
 
