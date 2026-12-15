@@ -1,6 +1,9 @@
 """A published scene's manifest, and the digest that names its directory.
 
-Reference: docs/DECISIONS.md D-229, D-369, D-371.
+A received scene's manifest is ``imagery-manifest-2``: the same fields and its
+reception; every other scene's stays ``imagery-manifest-1`` (D-406).
+
+Reference: docs/DECISIONS.md D-229, D-369, D-371, D-406.
 """
 
 from __future__ import annotations
@@ -24,6 +27,7 @@ from meridian_ingest.imagery.model_geometry import (
     Point,
     caption_sha256,
 )
+from meridian_ingest.imagery.model_reception import Reception
 from meridian_ingest.raw_manifest import canonical_bytes
 
 _MANIFEST_FIELDS = frozenset(
@@ -102,6 +106,11 @@ class ImageryManifest:
     demonstration's own source writes. Stated in the manifest, the index, the
     API, the caption and the picture, as rule 5 asks of every layer (D-378)."""
 
+    reception: Reception | None = None
+    """The reception a ``received`` scene came from, and only such a scene has
+    one; an archive scene's manifest has no such field at all, so none of them
+    changed by a byte when the class was added (D-406)."""
+
     crs: str = "EPSG:4326"
     method: str = METHOD_VERSION
     schema: str = MANIFEST_SCHEMA
@@ -115,8 +124,16 @@ class ImageryManifest:
 
     def _check_identity(self) -> None:
         check.boolean(self.simulated, "simulated")
-        if self.schema != MANIFEST_SCHEMA:
-            raise check.fail(f"schema must be {MANIFEST_SCHEMA}, not {self.schema!r}")
+        received = self.source_class == check.RECEIVED
+        if received and not isinstance(self.reception, Reception):
+            raise check.fail("a received scene states the reception it came from")
+        if not received and self.reception is not None:
+            raise check.fail("only a received scene carries a reception")
+        schema = check.manifest_schema(self.source_class)
+        if self.schema != schema:
+            raise check.fail(
+                f"a {self.source_class} scene's schema is {schema}, not {self.schema!r}"
+            )
         if self.method != METHOD_VERSION:
             raise check.fail(f"method must be {METHOD_VERSION}, not {self.method!r}")
         check.integer(self.area_id, "area_id", minimum=1)
@@ -213,7 +230,7 @@ class ImageryManifest:
             "annotations": [item.to_json() for item in self.annotations],
             "inputs": [item.to_json() for item in self.inputs],
             "files": [item.to_json() for item in self.files],
-        }
+        } | ({} if self.reception is None else {"reception": self.reception.to_json()})
 
     @classmethod
     def from_json(cls, stored: object) -> ImageryManifest:
@@ -223,7 +240,11 @@ class ImageryManifest:
             MalformedImageryError: An unknown or missing field, a broken rule,
                 or a caption that no longer hashes to the digest stated.
         """
-        fields = check.fields(stored, _MANIFEST_FIELDS, "manifest")
+        received = (
+            isinstance(stored, dict) and stored.get("source_class") == check.RECEIVED
+        )
+        expected = _MANIFEST_FIELDS | {"reception"} if received else _MANIFEST_FIELDS
+        fields = check.fields(stored, expected, "manifest")
         source_class = fields["source_class"]
         if source_class not in SOURCE_CLASSES:
             raise check.fail(check.not_a_class(source_class))
@@ -271,6 +292,7 @@ class ImageryManifest:
                 for item in check.sequence(fields["files"], "files")
             ),
             simulated=check.boolean(fields["simulated"], "simulated"),
+            reception=Reception.from_json(fields["reception"]) if received else None,
             crs=check.text(fields["crs"], "crs"),
             method=check.text(fields["method"], "method"),
             schema=check.text(fields["schema"], "schema"),

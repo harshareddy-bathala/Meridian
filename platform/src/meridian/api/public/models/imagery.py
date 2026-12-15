@@ -23,9 +23,10 @@ This module imports nothing from ``meridian_ingest``, which the platform image
 does not install (D-138). ``tests/unit/test_imagery_endpoint_models.py`` holds
 its fields equal to the records the publisher writes.
 
-Every scene is public archive imagery, credited, but for the demonstration's
-synthetic scene, which every layer labels simulated (rule 5, D-378). None is
-received by Meridian yet (D-086).
+Every scene is public archive imagery, credited, but for two kinds: the
+demonstration's synthetic scene, which every layer labels simulated (rule 5,
+D-378), and a ``received`` scene, which one of Meridian's own stations received
+and whose manifest states that reception (D-406).
 """
 
 from __future__ import annotations
@@ -38,6 +39,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 __all__ = [
     "MANIFEST_SCHEMA",
+    "RECEIVED_MANIFEST_SCHEMA",
     "REQUIRED_FILES",
     "ImageryIndexEntry",
     "ImageryIndexFile",
@@ -54,6 +56,8 @@ __all__ = [
 ]
 
 MANIFEST_SCHEMA = "imagery-manifest-1"
+RECEIVED_MANIFEST_SCHEMA = "imagery-manifest-2"
+"""A received scene's manifest: version 1 and its reception (D-406)."""
 REQUIRED_FILES = ("scene.tif", "scene.png", "scene.pgw", "display.png")
 """The four files every scene publishes beside its tiles."""
 
@@ -66,7 +70,7 @@ FILE_PATH = (
 )
 """A published file's path, as the publisher allows one: a tile, or one flat name."""
 
-SourceClass = Literal["high_resolution", "older_record", "daily_wide"]
+SourceClass = Literal["high_resolution", "older_record", "daily_wide", "received"]
 Latitude = Annotated[float, Field(ge=-90.0, le=90.0)]
 Longitude = Annotated[float, Field(ge=-180.0, le=180.0)]
 
@@ -157,9 +161,49 @@ class SceneInput(_Strict):
         "gazetteer",
         "areas_summary",
         "template",
+        "product",
+        "element_set",
+        "observation",
     ]
     ref: str = Field(min_length=1, max_length=300)
     sha256: str = Field(pattern=_SHA256)
+
+
+class ReceptionVerdict(_Strict):
+    """The reception verdict as stored for the observation's revision (D-260)."""
+
+    probability_usable: float = Field(ge=0.0, le=1.0)
+    route: Literal["full", "snr", "outcome"]
+    method: str = Field(min_length=1, max_length=60)
+
+
+class ScenePlacement(_Strict):
+    """How a received picture was placed, and what the coastline check found.
+
+    ``consistent`` or ``unverified``, never a claim of measured accuracy; the
+    decoder's own placement is ``decoder_p95_km``, null until exported (D-394).
+    """
+
+    verdict: Literal["consistent", "unverified"]
+    reason: str = Field(min_length=1, max_length=200)
+    matched: int = Field(ge=0)
+    unmatched: int = Field(ge=0)
+    median_km: float | None = Field(ge=0.0)
+    p95_km: float | None = Field(ge=0.0)
+    strips_covered: int = Field(ge=0)
+    decoder_p95_km: float | None = Field(ge=0.0)
+    line_times: Literal["decoder"]
+    element_set_epoch: datetime
+
+
+class SceneReception(_Strict):
+    """The reception a received scene came from (D-406)."""
+
+    station_id: str = Field(min_length=1, max_length=60)
+    observation_id: int = Field(ge=1)
+    revision: int = Field(ge=1)
+    verdict: ReceptionVerdict | None
+    placement: ScenePlacement
 
 
 class SceneFile(_Strict):
@@ -171,7 +215,11 @@ class SceneFile(_Strict):
 
 
 class SceneManifest(_Strict):
-    """``imagery-manifest-1``: what a scene shows, how it was made, and its files."""
+    """What a scene shows, how it was made, and its files.
+
+    ``imagery-manifest-1`` for an archive scene; ``imagery-manifest-2`` for a
+    received one, which adds the reception it came from (D-406).
+    """
 
     model_config = ConfigDict(
         extra="forbid",
@@ -181,7 +229,7 @@ class SceneManifest(_Strict):
         serialize_by_alias=True,
     )
 
-    schema_: Literal["imagery-manifest-1"] = Field(alias="schema")
+    schema_: Literal["imagery-manifest-1", "imagery-manifest-2"] = Field(alias="schema")
     method: Literal["imagery-1"]
     area_id: int = Field(ge=1)
     area_label: str = Field(min_length=1)
@@ -210,9 +258,19 @@ class SceneManifest(_Strict):
     annotations: list[SceneAnnotation]
     inputs: list[SceneInput] = Field(min_length=1)
     files: list[SceneFile]
+    reception: SceneReception | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    """A received scene's reception. An archive scene's file has no such field,
+    and the API serves its manifest as published, so none is added here."""
 
     @model_validator(mode="after")
     def _whole(self) -> Self:
+        received = self.source_class == "received"
+        if received != (self.reception is not None):
+            raise ValueError("a received scene, and only one, states its reception")
+        if received != (self.schema_ == RECEIVED_MANIFEST_SCHEMA):
+            raise ValueError("a received scene, and only one, is imagery-manifest-2")
         if hashlib.sha256(self.caption.encode()).hexdigest() != self.caption_sha256:
             raise ValueError("the caption does not hash to the digest it states")
         if self.zoom_min > self.zoom_max:

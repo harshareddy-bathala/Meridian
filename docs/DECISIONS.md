@@ -7975,6 +7975,33 @@ Stage 24's last acceptance clause is *the platform survives a 72-hour unattended
 
 ---
 
+## D-406 — A picture Meridian's own station received is published beside the archives' as a scene of its own class, one per published area it covers, saying which reception it came from and how well it is placed
+
+**2026-12-15 · proposed** · *`ingest/src/meridian_ingest/imagery/{model_checks,model_manifest,model_reception}.py`; `platform/src/meridian/api/public/models/imagery.py`; `tests/unit/{test_imagery_endpoint_models,test_imagery_model,test_public_privacy}.py`; `docs/THREAT-MODEL.md` §7; Stage 40. Settled with Codex as S-7 on the board. Applies D-371, D-373, D-376, D-378, D-394, rule 5 and rule 8.*
+
+Stage 38's gallery has a first section, *Received by Meridian*, that says in words there is nothing in it yet. Stage 40 places a received LRPT picture on the ground (D-394). This entry settles how such a picture becomes a published scene. Stage 38's pipeline is extended rather than duplicated: the manifest, the index, the API and the viewer already do everything a scene needs, and a second pipeline would need its own of each.
+
+**Decision.**
+- **A fourth source class, `received`, with one source, `meridian_received`.** The gallery's first section lists exactly that class. It has no classification layer, so its cloud fraction is null and its cloud method says why, as GIBS's does (D-372); it never enters an archive's cloud ranking.
+- **One scene per published area the pass covered,** not one picture of the whole swath. The pass is placed once; its swath is then warped straight onto each area's box, on the grid Stage 38 gives an archive scene there (D-373), so the viewer, graticule, markers and caption work unchanged. An area the swath covers less than half of, by area, is skipped. Every scene of one pass carries the same reception, so they can be told apart from a second station's pass at the same minute.
+- **The manifest states the reception, and only a received scene's does.**
+  - `reception` holds the station's public id, the observation id and revision, the reception verdict as stored for that revision (probability usable, the model's route, the method) or null when it has none yet, and the placement: the coastline check's verdict and reason, matches and misses, median and 95th-percentile offsets, strips covered, the decoder's own offset or null, where the line times came from, and the element set's epoch.
+  - **A received scene's manifest is `imagery-manifest-2`:** version 1's fields and `reception`. Every other scene's stays `imagery-manifest-1` with no new field, so none of the scenes already published changes by a byte and `imagery verify` still reproduces each. A version 1 reader refuses a version 2 manifest whole rather than half-reading it. The schema follows the class both ways, in the publisher's records and in the API's models.
+  - **Missing evidence is null, never zero** (D-394): an unverified placement with no match states no offsets; the decoder's offset is null until a decoder exports one.
+- **Inputs pin everything the scene is rebuilt from:** the product by the digest the products volume files it under, the observation revision and its verdict, the element set, and as for any scene the coastline reference, template and areas summary. `imagery verify` rebuilds a received scene from those and a database snapshot, dispatching on the schema; it never reads the current rows, which may have moved on.
+- **What is published.** Only a measured reception is published; whether it is measured is read from the observation and its declarations, never from the product file, whose first writer proves nothing (D-392). An image that could not be placed (no valid line times, D-394) is not a scene; its reason stays with the observation. A placed but `unverified` image is published, with the warning beside it as prominent as the picture.
+- **Where it runs.** The `ingest-imagery` job builds received scenes, with the products volume mounted read-only and a consistent database snapshot for the observation, verdict and element set.
+- **Order of deployment.** An index holding a class a reader does not know is refused whole, so the platform's readers ship before the first received scene is published, and publishing received scenes is off until an operator turns it on.
+- **The privacy review covers it** (D-210, `THREAT-MODEL.md` §7). The station, observation and revision are what `/api/v1/observations` already publishes; the picture is cut to a published area's box. The verdict's probability is new to the public API, and says how usable a reception was, not where or whose.
+
+**Built so far.** The class, the input kinds, the reception record, both schemas and the API's models, with their tests. The builder that turns a reception into scenes, its publishing and `verify`'s dispatch, and the gallery's section follow in later parts.
+
+*Rejected: one scene per pass, the whole swath.* About 2,000 km across, it fits no published area's viewer, graticule or markers, and would show far more ground than any area publishes.
+
+*Rejected: `imagery-manifest-1` with an optional `reception`.* It was the first proposal, and it does keep archive manifests unchanged. But a reader written for version 1 would then read a received manifest as an archive one if it ignored the class, and verify has to dispatch on something; a schema of its own makes both explicit (Codex).
+
+---
+
 ## Open
 
 All four questions carried from `MSP-SPEC.md` §9 are now resolved.
@@ -8397,6 +8424,7 @@ All four questions carried from `MSP-SPEC.md` §9 are now resolved.
 | D-392 a declared product's bytes sent to the platform itself, by hash (MSP 0.4) | `platform/src/meridian/api/msp/products.py`; `platform/src/meridian/observations/received_products.py`; `platform/src/meridian/store/product_blobs.py`; `deploy/migrations/sql/0034_product_transfer.sql`; `tests/msp_conformance/test_products_endpoint.py`, `tests/unit/test_received_products.py` |
 | D-393 the client sends a product once acknowledged, one per tick, when told to | `client/src/meridian_client/product_uploads.py`; `client/src/meridian_client/station_loop.py`; `client/src/meridian_client/station_config.py`; `tests/unit/test_product_uploads.py` |
 | D-394 a received image placed from the orbit flown and nominal nadir; its error measured | `platform/src/meridian/orbit/scan_geometry.py`; `ingest/src/meridian_ingest/imagery/{coastline,swath}.py`; `tests/unit/{test_scan_geometry,test_imagery_coastline,test_imagery_swath}.py` |
+| D-406 a received picture published as its own class, one scene per area, with its reception | `ingest/src/meridian_ingest/imagery/{model_checks,model_manifest,model_reception}.py`; `platform/src/meridian/api/public/models/imagery.py`; `tests/unit/test_imagery_endpoint_models.py` |
 
 **On the joint review.** `MSP-SPEC.md` required a joint review by all three team members before Phase 1 implementation began. That review did not take place as a meeting. D-012 through D-022 were written instead: every gap the review would have been convened to find is recorded above with its reasoning and its rejected alternative, and the specification is frozen at 0.1 by that written record.
 

@@ -4,18 +4,24 @@ The platform does not install ``meridian-ingest``, so ``/api/v1/imagery``
 checks the published index and manifests with strict models of its own. This
 holds the two equal: a manifest and an index the publisher's records write are
 read by the API's models unchanged, and the rules that name a file or a scene
-are the same text on both sides.
+are the same text on both sides. A received scene's manifest, with its
+reception and its own schema, is held the same way (D-406).
 
 Marked as a unit test by living in ``tests/unit``: imports both, runs nothing.
 """
 
 from __future__ import annotations
 
+import dataclasses
 from datetime import UTC, datetime
+
+import pytest
 
 from meridian.api.public.models import imagery as api
 from meridian_ingest.imagery import model_checks
 from meridian_ingest.imagery.model import (
+    MANIFEST_SCHEMA,
+    RECEIVED_MANIFEST_SCHEMA,
     Annotation,
     Bounds,
     Citation,
@@ -23,8 +29,12 @@ from meridian_ingest.imagery.model import (
     ImageryManifest,
     IndexEntry,
     Input,
+    MalformedImageryError,
+    Placement,
     Point,
     PublishedFile,
+    Reception,
+    ReceptionVerdict,
 )
 from meridian_ingest.raw_manifest import canonical_bytes
 
@@ -74,6 +84,8 @@ def test_a_manifest_the_publisher_writes_is_read_by_the_api_unchanged() -> None:
 
     read = api.SceneManifest.model_validate_json(canonical_bytes(written))
 
+    # An archive manifest has no reception field, and the API adds none.
+    assert "reception" not in written
     assert read.model_dump(mode="json", by_alias=True) == written | {
         "acquired_at": "2026-11-16T05:21:00Z"
     }
@@ -98,3 +110,127 @@ def test_both_sides_name_files_classes_and_inputs_by_the_same_rules() -> None:
     assert set(api.SourceClass.__args__) == set(model_checks.SOURCE_CLASSES)
     kinds = api.SceneInput.model_fields["kind"].annotation
     assert set(kinds.__args__) == set(model_checks.INPUT_KINDS)
+
+
+EPOCH = datetime(2026, 12, 14, 9, 0, tzinfo=UTC)
+
+
+def a_placement(**changes: object) -> Placement:
+    fields: dict[str, object] = {
+        "verdict": "consistent",
+        "reason": "95% of coast offsets within 1.4 km of the map",
+        "matched": 64,
+        "unmatched": 9,
+        "median_km": 0.6,
+        "p95_km": 1.4,
+        "strips_covered": 5,
+        "decoder_p95_km": None,
+        "line_times": "decoder",
+        "element_set_epoch": EPOCH,
+    }
+    return Placement(**(fields | changes))  # type: ignore[arg-type]
+
+
+def a_reception(**changes: object) -> Reception:
+    fields: dict[str, object] = {
+        "station_id": "station-001",
+        "observation_id": 812,
+        "revision": 1,
+        "verdict": ReceptionVerdict(0.91, "full", "verdict-1"),
+        "placement": a_placement(),
+    }
+    return Reception(**(fields | changes))  # type: ignore[arg-type]
+
+
+def a_received_manifest(**changes: object) -> ImageryManifest:
+    fields: dict[str, object] = {
+        "source_id": "meridian_received",
+        "source_class": "received",
+        "reception": a_reception(),
+        "schema": RECEIVED_MANIFEST_SCHEMA,
+    }
+    return dataclasses.replace(a_manifest(), **(fields | changes))
+
+
+def test_a_received_manifest_round_trips_with_its_reception() -> None:
+    manifest = a_received_manifest()
+    written = manifest.to_json()
+
+    assert written["schema"] == "imagery-manifest-2"
+    assert written["reception"] == a_reception().to_json()
+    assert ImageryManifest.from_json(written) == manifest
+
+
+def test_an_archive_manifest_is_unchanged_by_the_received_class() -> None:
+    """No field, no schema change: every published archive scene still verifies."""
+    written = a_manifest().to_json()
+
+    assert written["schema"] == MANIFEST_SCHEMA == "imagery-manifest-1"
+    assert "reception" not in written
+    with pytest.raises(MalformedImageryError, match="does not know"):
+        ImageryManifest.from_json(written | {"reception": None})
+
+
+def test_the_schema_follows_the_class_both_ways() -> None:
+    with pytest.raises(MalformedImageryError, match="imagery-manifest-2"):
+        a_received_manifest(schema=MANIFEST_SCHEMA)
+    with pytest.raises(MalformedImageryError, match="imagery-manifest-1"):
+        dataclasses.replace(a_manifest(), schema=RECEIVED_MANIFEST_SCHEMA)
+    with pytest.raises(MalformedImageryError, match="only a received scene"):
+        dataclasses.replace(a_manifest(), reception=a_reception())
+
+
+def test_a_reception_without_a_verdict_says_null_never_a_guess() -> None:
+    manifest = a_received_manifest(reception=a_reception(verdict=None))
+    written = manifest.to_json()
+
+    assert written["reception"]["verdict"] is None  # type: ignore[index]
+    assert ImageryManifest.from_json(written) == manifest
+
+
+def test_missing_placement_evidence_is_null_and_never_zero() -> None:
+    unverified = a_placement(
+        verdict="unverified",
+        reason="no coastline crossing could be matched in this image",
+        matched=0,
+        median_km=None,
+        p95_km=None,
+        strips_covered=0,
+    )
+    assert unverified.to_json()["p95_km"] is None
+    assert unverified.to_json()["decoder_p95_km"] is None
+    with pytest.raises(MalformedImageryError, match="states what it measured"):
+        a_placement(median_km=None, p95_km=None)
+    with pytest.raises(MalformedImageryError, match="both measured or both null"):
+        a_placement(median_km=None)
+    with pytest.raises(MalformedImageryError, match="line_times"):
+        a_placement(line_times="pass_window")
+    with pytest.raises(MalformedImageryError, match="probability_usable"):
+        ReceptionVerdict(1.2, "full", "verdict-1")
+
+
+def test_the_api_reads_a_received_manifest_unchanged() -> None:
+    written = a_received_manifest().to_json()
+
+    read = api.SceneManifest.model_validate_json(canonical_bytes(written))
+
+    dumped = read.model_dump(mode="json", by_alias=True)
+    assert dumped == written | {
+        "acquired_at": "2026-11-16T05:21:00Z",
+        "reception": written["reception"]
+        | {
+            "placement": written["reception"]["placement"]  # type: ignore[index]
+            | {"element_set_epoch": "2026-12-14T09:00:00Z"}
+        },
+    }
+
+
+def test_the_api_refuses_a_received_scene_in_the_archive_schema() -> None:
+    written = a_received_manifest().to_json() | {"schema": MANIFEST_SCHEMA}
+
+    with pytest.raises(ValueError, match="imagery-manifest-2"):
+        api.SceneManifest.model_validate_json(canonical_bytes(written))
+
+
+def test_both_sides_name_the_received_schema_alike() -> None:
+    assert api.RECEIVED_MANIFEST_SCHEMA == model_checks.RECEIVED_MANIFEST_SCHEMA

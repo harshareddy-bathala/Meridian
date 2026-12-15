@@ -295,9 +295,9 @@ def test_a_cloud_fraction_is_a_share_or_absent() -> None:
         a_manifest(cloud_fraction=4.0)
 
 
-def test_a_manifest_refuses_a_class_received_imagery_has_not_got_yet() -> None:
-    """Stage 40 adds the received class; until then nothing can claim it."""
-    with pytest.raises(MalformedImageryError, match="is not one of"):
+def test_a_received_scene_must_state_its_reception() -> None:
+    """Stage 40 added the class; a scene claiming it says which reception (D-406)."""
+    with pytest.raises(MalformedImageryError, match="reception it came from"):
         a_manifest(source_class="received")
 
 

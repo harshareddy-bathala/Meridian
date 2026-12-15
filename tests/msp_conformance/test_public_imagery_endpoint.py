@@ -316,6 +316,7 @@ def test_the_listing_is_filtered_by_area_class_and_time(
 
     assert listed("") == [daily, early], "newest acquisition first"
     assert listed("source_class=daily_wide") == [daily]
+    assert listed("source_class=received") == []
     assert listed("since=2026-11-10T00:00:00Z") == [daily]
     assert listed("until=2026-11-10T00:00:00Z") == [early]
     assert listed("area=2") == []
@@ -326,7 +327,7 @@ def test_the_listing_is_filtered_by_area_class_and_time(
     [
         "since=2026-11-10T00:00:00",
         "since=2026-11-10T00:00:00Z&until=2026-11-01T00:00:00Z",
-        "source_class=received",
+        "source_class=infrared",
         "cursor=not-a-cursor",
     ],
 )
