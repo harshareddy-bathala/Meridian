@@ -25,6 +25,7 @@ from __future__ import annotations
 import math
 import os
 import sys
+import threading
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -63,6 +64,12 @@ _TAKEN = 0.5
 tolerance, so equality with 1 is not the test."""
 
 
+_REDIRECT = threading.Lock()
+"""Held for the whole redirect. File descriptor 1 belongs to the process, so two
+solvers built at once would each save the other's redirect, and the second to
+restore would leave standard output pointed at standard error (D-380)."""
+
+
 def _highs() -> highspy.Highs:
     """A fresh solver instance.
 
@@ -73,9 +80,9 @@ def _highs() -> highspy.Highs:
     descriptor 1, before ``output_flag`` can be set. Commands that print a
     result on standard output (``meridian report build``, ``meridian schedule
     replay``) would then print the banner first, so it is sent to standard
-    error for the length of the call (D-380).
+    error for the length of the call, one construction at a time (D-380).
     """
-    with _stdout_to_stderr():
+    with _REDIRECT, _stdout_to_stderr():
         return highspy.Highs()  # type: ignore[no-untyped-call]
 
 
