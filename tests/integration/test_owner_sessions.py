@@ -1,0 +1,137 @@
+"""Signing in as a station's owner: the cookie, the header, each refusal (D-382)."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from meridian.api import platform_clock
+from meridian.api.app import create_app
+from meridian.api.dependencies import get_connection
+from meridian.registry.pepper_rotation import Peppers
+from meridian.store.owner_keys import create_owner_key, revoke_owner_key
+
+STATION_ID = "st_0wn3r2"
+PEPPER = "owner-session-pepper"
+HEADER = {"X-Meridian-Owner": "1"}
+SESSION = "/owner/v1/session"
+
+
+@pytest.fixture
+def rollback(conn: Any) -> Iterator[Any]:
+    with conn.transaction(force_rollback=True):
+        with conn.cursor() as cur:
+            cur.execute(
+                "insert into stations (station_id, name, operator, lat_deg, lon_deg,"
+                " alt_m, token_sha256, registration_key_sha256)"
+                " values (%s, 'Owned', 'tests', 12.97, 77.59, 920.0, %s, %s)",
+                (STATION_ID, b"\x04" * 32, b"\x05" * 32),
+            )
+        yield conn
+
+
+@pytest.fixture
+def client(
+    database_url: str, rollback: Any, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[TestClient]:
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    monkeypatch.setenv("TOKEN_HASH_PEPPER", PEPPER)
+    app = create_app()
+    app.dependency_overrides[get_connection] = lambda: rollback
+    # https: a Secure cookie is never sent over plain http, by the test client
+    # any more than by a browser.
+    with TestClient(app, base_url="https://testserver") as started:
+        yield started
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def key(rollback: Any) -> tuple[str, int]:
+    plaintext, row = create_owner_key(rollback, Peppers(PEPPER), STATION_ID)
+    return plaintext, row.id
+
+
+def test_a_key_signs_in_with_a_cookie_no_script_or_other_site_can_use(
+    client: TestClient, key: tuple[str, int]
+) -> None:
+    answer = client.post(SESSION, json={"key": key[0]}, headers=HEADER)
+
+    assert answer.status_code == 200
+    assert answer.json()["station_id"] == STATION_ID
+    cookie = answer.headers["set-cookie"]
+    assert cookie.startswith("__Host-meridian_owner=")
+    for part in ("HttpOnly", "Secure", "SameSite=strict", "Path=/"):
+        assert part.lower() in cookie.lower()
+    assert "domain=" not in cookie.lower()
+    assert answer.headers["cache-control"] == "no-store"
+    assert client.get(SESSION).json()["station_id"] == STATION_ID
+
+
+def test_a_sign_in_without_the_owner_header_is_refused(
+    client: TestClient, key: tuple[str, int]
+) -> None:
+    answer = client.post(SESSION, json={"key": key[0]})
+
+    assert answer.status_code == 400
+    assert answer.json()["error"] == "bad_request"
+    assert "set-cookie" not in answer.headers
+
+
+def test_a_wrong_key_and_a_revoked_key_are_refused_alike(
+    client: TestClient, rollback: Any, key: tuple[str, int]
+) -> None:
+    wrong = client.post(SESSION, json={"key": "mok_wrong"}, headers=HEADER)
+    revoke_owner_key(rollback, key[1])
+    revoked = client.post(SESSION, json={"key": key[0]}, headers=HEADER)
+
+    assert wrong.status_code == revoked.status_code == 401
+    assert wrong.json() == revoked.json()
+    assert revoked.headers["cache-control"] == "no-store"
+
+
+def test_revoking_the_key_ends_a_session_already_open(
+    client: TestClient, rollback: Any, key: tuple[str, int]
+) -> None:
+    client.post(SESSION, json={"key": key[0]}, headers=HEADER)
+
+    revoke_owner_key(rollback, key[1])
+
+    assert client.get(SESSION).status_code == 401
+
+
+def test_a_session_ends_when_it_expires(
+    client: TestClient, key: tuple[str, int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client.post(SESSION, json={"key": key[0]}, headers=HEADER)
+    later = datetime.now(UTC) + timedelta(hours=12, minutes=1)
+
+    monkeypatch.setattr(platform_clock, "utc_now", lambda: later)
+
+    assert client.get(SESSION).status_code == 401
+
+
+def test_signing_out_ends_the_session_and_clears_the_cookie(
+    client: TestClient, key: tuple[str, int]
+) -> None:
+    client.post(SESSION, json={"key": key[0]}, headers=HEADER)
+    cookie = client.cookies.get("__Host-meridian_owner")
+
+    refused = client.delete(SESSION)
+    out = client.delete(SESSION, headers=HEADER)
+
+    assert refused.status_code == 400, "signing out is a change, and needs the header"
+    assert out.status_code == 204
+    client.cookies.set("__Host-meridian_owner", cookie or "")
+    assert client.get(SESSION).status_code == 401, "the old cookie no longer works"
+
+
+def test_no_cookie_is_not_signed_in(client: TestClient) -> None:
+    answer = client.get(SESSION)
+
+    assert answer.status_code == 401
+    assert answer.json()["error"] == "unauthorized"
+    assert answer.headers["cache-control"] == "no-store"
