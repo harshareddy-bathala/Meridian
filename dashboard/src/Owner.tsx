@@ -46,7 +46,7 @@ function SignIn({ fetcher, onSignedIn }: { fetcher: OwnerFetch; onSignedIn: (ses
   };
   return (
     <>
-      <form className="plan-form" onSubmit={submit}>
+      <form className="plan-form" method="post" onSubmit={submit}>
         <label>
           Owner key
           <input name="owner-key" type="password" autoComplete="off" spellCheck={false} required />
