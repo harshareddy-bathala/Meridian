@@ -1,0 +1,281 @@
+"""A received pass made into scenes: one per area it covers, each stating its reception.
+
+The pass is the georeferencing test's fixture (``test_imagery_swath.py``): a
+synthetic Meteor-like element set, a nominal scan table, and an image drawn
+from the true ground under each pixel with an oblique coast. It is a test's
+own picture, never published: these tests build into a temporary directory.
+
+Reference: docs/DECISIONS.md D-394, D-406.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from meridian.api.public.models import imagery as api
+from meridian.orbit.scan_geometry import scan_ground_points
+from meridian.orbit.types import ElementSet
+from meridian_ingest.imagery.areas import read_published_areas
+from meridian_ingest.imagery.caption import CaptionFacts
+from meridian_ingest.imagery.caption_received import (
+    RECEIVED_TEMPLATE_SHA256,
+    ReceivedCaptionFacts,
+    received_caption,
+)
+from meridian_ingest.imagery.coastline import check_coastline
+from meridian_ingest.imagery.model import (
+    Bounds,
+    ImageryManifest,
+    Input,
+    Placement,
+    Reception,
+    ReceptionVerdict,
+)
+from meridian_ingest.imagery.received import (
+    ReceivedPass,
+    build_received_scene,
+    placement_of,
+)
+from meridian_ingest.imagery.swath import ControlGrid, pixel_positions
+from meridian_ingest.raw_manifest import canonical_bytes
+from meridian_ingest.raw_store import RawStore
+
+METEOR_LIKE = ElementSet(
+    satellite_id="norad:57166",
+    epoch=datetime(2026, 9, 21, tzinfo=UTC),
+    line1="1 57166U 23091A   26264.00000000  .00000000  00000-0  00000-0 0  9990",
+    line2="2 57166  98.7000 120.0000 0001000  90.0000 270.0000 14.20000000 10000",
+)
+START = datetime(2026, 9, 21, 0, 20, tzinfo=UTC)
+LINE_S = 1.0 / 6.0
+ROWS, COLS, EVERY = 481, 301, 16
+ANGLES = np.linspace(-15.0, 15.0, COLS)
+AREA_ID = 7
+DIGEST = "cd" * 32
+
+
+def _positions(late_s: float = 0.0) -> tuple[np.ndarray, np.ndarray]:
+    rows = tuple(range(0, ROWS, EVERY))
+    cols = tuple(range(0, COLS, 10))
+    times = [START + timedelta(seconds=r * LINE_S + late_s) for r in rows]
+    points = scan_ground_points(METEOR_LIKE, times, [float(ANGLES[c]) for c in cols])
+    lat = np.array([[p.lat_deg if p else np.nan for p in row] for row in points])
+    lon = np.array([[p.lon_deg if p else np.nan for p in row] for row in points])
+    grid = ControlGrid(rows=rows, cols=cols, lat_deg=lat, lon_deg=lon)
+    lat_px, lon_px, _ = pixel_positions(grid, (ROWS, COLS))
+    return lat_px, lon_px
+
+
+TRUE_LAT, TRUE_LON = _positions()
+LAT_C = float(TRUE_LAT[ROWS // 2, COLS // 2])
+LON_C = float(TRUE_LON[ROWS // 2, COLS // 2])
+LAND = [
+    {
+        "type": "Polygon",
+        "coordinates": [
+            [
+                [LON_C - 10.0, LAT_C - 10.0],
+                [LON_C + 30.0, LAT_C - 10.0],
+                [LON_C + 30.0, LAT_C + 10.0],
+                [LON_C + 10.0, LAT_C + 10.0],
+                [LON_C - 10.0, LAT_C - 10.0],
+            ]
+        ],
+    }
+]
+SEEN = TRUE_LON > LON_C + (TRUE_LAT - LAT_C)
+IMAGE = np.clip(
+    np.where(SEEN, 170.0, 35.0)
+    + np.random.default_rng(11).normal(0.0, 5.0, size=SEEN.shape),
+    0,
+    255,
+).astype(np.uint8)
+INSIDE = Bounds(LON_C - 0.6, LAT_C - 0.3, LON_C + 0.6, LAT_C + 0.3)
+
+
+def a_pass(late_s: float = 0.0, **changes: object) -> ReceivedPass:
+    """The fixture pass, placed with line times ``late_s`` late."""
+    lat, lon = _positions(late_s)
+    check = check_coastline(IMAGE, lat, lon, LAND)
+    reception = Reception(
+        station_id="station-001",
+        observation_id=812,
+        revision=1,
+        verdict=ReceptionVerdict(0.91, "full", "verdict-1"),
+        placement=placement_of(check, METEOR_LIKE.epoch),
+    )
+    fields: dict[str, object] = {
+        "channel": IMAGE,
+        "lat_deg": lat,
+        "lon_deg": lon,
+        "acquired_at": START,
+        "platform": "Meteor-M N2-4",
+        "channel_name": "channel 2 (0.7–1.1 µm)",
+        "reception": reception,
+        "inputs": tuple(
+            Input(kind, f"ref/{kind}", DIGEST)
+            for kind in ("product", "element_set", "observation", "coastline")
+        ),
+    }
+    return ReceivedPass(**(fields | changes))  # type: ignore[arg-type]
+
+
+def summary_for(tmp_path: Path, box: Bounds) -> Path:
+    body = {
+        "schema": "areas-summary-1",
+        "report_sha256": "ab" * 32,
+        "areas": [
+            {
+                "area_id": AREA_ID,
+                "label": "Test coast",
+                "area_km2": 8.0,
+                "bbox": box.to_list(),
+            }
+        ],
+        "changes": [],
+    }
+    path = tmp_path / "areas-summary.json"
+    path.write_text(json.dumps(body), encoding="utf-8")
+    return path
+
+
+def build(
+    tmp_path: Path, passed: ReceivedPass, box: Bounds = INSIDE
+) -> ImageryManifest | None:
+    summary = summary_for(tmp_path, box)
+    published = read_published_areas(summary)
+    return build_received_scene(
+        RawStore(tmp_path / "raw"),
+        passed,
+        tmp_path / "scene",
+        area=published.areas[0],
+        published=published,
+        summary_path=summary,
+    )
+
+
+def test_a_pass_over_an_area_becomes_a_received_scene_stating_its_reception(
+    tmp_path: Path,
+) -> None:
+    manifest = build(tmp_path, a_pass())
+
+    assert manifest is not None
+    assert (manifest.source_class, manifest.schema) == (
+        "received",
+        "imagery-manifest-2",
+    )
+    assert manifest.reception is not None
+    assert manifest.reception.placement.verdict == "consistent"
+    assert manifest.cloud_fraction is None and manifest.simulated is False
+    assert {"product", "element_set", "observation", "coastline", "template"} <= {
+        one.kind for one in manifest.inputs
+    }
+    for one in manifest.files:
+        data = (tmp_path / "scene" / one.path).read_bytes()
+        assert hashlib.sha256(data).hexdigest() == one.sha256
+    assert ImageryManifest.from_json(manifest.to_json()) == manifest
+    written = canonical_bytes(manifest.to_json())
+    assert api.SceneManifest.model_validate_json(written).reception is not None
+
+
+def test_the_caption_says_whose_reception_it_is_and_how_it_was_placed(
+    tmp_path: Path,
+) -> None:
+    manifest = build(tmp_path, a_pass())
+
+    assert manifest is not None
+    text = manifest.caption
+    assert text.startswith(
+        "Image of Test coast received by Meridian station station-001"
+    )
+    assert "Meteor-M N2-4's MSU-MR, channel 2" in text
+    assert "checked against a coastline map: 95% of coast offsets within" in text
+    assert "chance that this pass is usable at 91%" in text
+    assert "not taken from an archive" in text
+
+
+def test_a_pass_placed_with_late_times_says_so_before_anything_else(
+    tmp_path: Path,
+) -> None:
+    manifest = build(tmp_path, a_pass(late_s=2.0))
+
+    assert manifest is not None
+    assert manifest.reception is not None
+    assert manifest.reception.placement.verdict == "unverified"
+    second = manifest.caption.split(". ", 1)[1]
+    assert second.startswith("Placement unverified: 95% of coast offsets within")
+
+
+def test_an_area_the_pass_barely_covers_gets_no_scene_and_nothing_is_written(
+    tmp_path: Path,
+) -> None:
+    far = Bounds(LON_C + 30.0, LAT_C - 0.3, LON_C + 31.0, LAT_C + 0.3)
+
+    assert build(tmp_path, a_pass(), far) is None
+    assert not (tmp_path / "scene").exists()
+
+
+def test_a_pass_that_is_simulated_or_unpinned_is_refused() -> None:
+    with pytest.raises(ValueError, match="simulated reception is not published"):
+        a_pass(simulated=True)
+    with pytest.raises(ValueError, match="'coastline'"):
+        a_pass(inputs=(Input("product", "ref/product", DIGEST),) * 1)
+
+
+REFERENCE_FACTS = ReceivedCaptionFacts(
+    area_label="Chennai coast",
+    station_id="station-001",
+    platform="Meteor-M N2-4",
+    instrument="MSU-MR",
+    channel="channel 2 (0.7–1.1 µm)",
+    acquired_at=datetime(2027, 1, 12, 4, 31, tzinfo=UTC),
+    bounds=Bounds(80.1, 12.9, 80.4, 13.2),
+    resolution_m=1050.0,
+    placement=Placement(
+        verdict="consistent",
+        reason="95% of coast offsets within 1.6 km of the map",
+        matched=58,
+        unmatched=11,
+        median_km=0.7,
+        p95_km=1.6,
+        strips_covered=5,
+        decoder_p95_km=None,
+        line_times="decoder",
+        element_set_epoch=datetime(2027, 1, 11, 18, 0, tzinfo=UTC),
+    ),
+    verdict=ReceptionVerdict(0.87, "full", "verdict-1"),
+    markers=CaptionFacts(
+        area_label="Chennai coast",
+        source_class="received",
+        platform="Meteor-M N2-4",
+        instrument="MSU-MR",
+        acquired_at=datetime(2027, 1, 12, 4, 31, tzinfo=UTC),
+        bounds=Bounds(80.1, 12.9, 80.4, 13.2),
+        resolution_m=1050.0,
+        cloud_fraction=None,
+        cloud_method="none",
+        credit="Received by Meridian from Meteor-M's open LRPT broadcast (2027)",
+        changes=0,
+        fire_days=(date(2027, 1, 11), date(2027, 1, 12)),
+        fire_days_held=(),
+        fires_detected=0,
+        fires_shown=0,
+        gazetteer="GeoNames",
+        places_named_by=None,
+        places=0,
+    ),
+    credit="Received by Meridian from Meteor-M's open LRPT broadcast (2027)",
+)
+
+
+def test_the_received_caption_template_is_pinned() -> None:
+    """A changed sentence is a new template version, never an edit (D-303)."""
+    written = received_caption(REFERENCE_FACTS)
+
+    assert hashlib.sha256(written.encode()).hexdigest() == RECEIVED_TEMPLATE_SHA256

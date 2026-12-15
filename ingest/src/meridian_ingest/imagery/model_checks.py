@@ -69,6 +69,7 @@ InputKind = Literal[
     "product",
     "element_set",
     "observation",
+    "coastline",
 ]
 INPUT_KINDS: tuple[InputKind, ...] = (
     "catalogue",
@@ -81,6 +82,7 @@ INPUT_KINDS: tuple[InputKind, ...] = (
     "product",
     "element_set",
     "observation",
+    "coastline",
 )
 """What a manifest names as an input. Each is a raw artefact, a published file
 or a template, named by its digest, so a scene can be rendered again from the
@@ -89,7 +91,8 @@ window of the product's own cloud verdicts, which the cloud fraction is
 counted from again; ``scene`` is a display window or tile, which is drawn.
 A received scene names instead the ``product`` its pixels came from, by the
 digest the products volume files it under; the ``element_set`` it was placed
-with; and the ``observation`` revision whose reception it shows (D-406)."""
+with; the ``observation`` revision whose reception it shows; and the
+``coastline`` map its placement was checked against (D-406)."""
 
 REQUIRED_FILES = ("scene.tif", "scene.png", "scene.pgw", "display.png")
 """The four files every scene publishes beside its tiles."""

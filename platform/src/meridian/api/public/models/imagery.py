@@ -164,6 +164,7 @@ class SceneInput(_Strict):
         "product",
         "element_set",
         "observation",
+        "coastline",
     ]
     ref: str = Field(min_length=1, max_length=300)
     sha256: str = Field(pattern=_SHA256)

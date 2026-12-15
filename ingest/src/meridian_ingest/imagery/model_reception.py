@@ -29,6 +29,7 @@ __all__ = [
     "PLACEMENT_VERDICTS",
     "VERDICT_ROUTES",
     "Placement",
+    "PlacementVerdict",
     "Reception",
     "ReceptionVerdict",
 ]
