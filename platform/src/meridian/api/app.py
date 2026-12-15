@@ -21,7 +21,15 @@ from meridian import __version__
 from meridian.api.dashboard import dashboard_directory, mount_dashboard
 from meridian.api.domain_collector import DomainCollector
 from meridian.api.errors import install_error_handlers, no_such_endpoint_response
+from meridian.api.imagery_files import router as imagery_files_router
 from meridian.api.msp import router as msp_router
+from meridian.api.owner.errors import install_owner_errors
+from meridian.api.owner.losses import router as owner_losses_router
+from meridian.api.owner.maintenance import router as owner_maintenance_router
+from meridian.api.owner.receptions import router as owner_receptions_router
+from meridian.api.owner.reports import router as owner_reports_router
+from meridian.api.owner.sessions import router as owner_router
+from meridian.api.owner.station import router as owner_station_router
 from meridian.api.public.surface import router as public_router
 from meridian.api.rate_limits import RateLimiter, RateLimitMiddleware
 from meridian.api.request_limits import RequestSizeLimitMiddleware
@@ -124,6 +132,18 @@ def create_app() -> FastAPI:
     # sub-application: inside a `Mount`, `request.app` is the sub-application, and
     # every route's connection and settings dependencies read `app.state` (D-084).
     app.include_router(public_router)
+    # The owner surface (D-382): its own errors, every answer no-store.
+    install_owner_errors(app)
+    app.include_router(owner_router)
+    app.include_router(owner_station_router)
+    app.include_router(owner_maintenance_router)
+    app.include_router(owner_reports_router)
+    app.include_router(owner_losses_router)
+    app.include_router(owner_receptions_router)
+    # A published scene's files, by an explicit route rather than a mount, so
+    # nothing the directory holds is served unless its manifest lists it, and
+    # no path outside the routes is claimed (D-091, D-376).
+    app.include_router(imagery_files_router)
 
     @app.get("/healthz")
     def healthz() -> JSONResponse:

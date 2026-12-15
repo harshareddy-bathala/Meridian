@@ -4,8 +4,10 @@ import { fetchPlatformHealth, type PlatformHealth } from "./health";
 import { Kiosk } from "./Kiosk";
 import { AreasView } from "./Areas";
 import { ChangesView } from "./Changes";
+import { ImageryView } from "./Imagery";
 import { Nav } from "./Nav";
 import { DataView } from "./Data";
+import { OwnerView } from "./Owner";
 import { PlanView } from "./Plan";
 import { ReportsView } from "./Reports";
 import { ResultsView } from "./Results";
@@ -114,10 +116,12 @@ const VIEWS: Record<Route["view"], (route: Route, go: Go) => ReactElement> = {
   schedule: (route, go) => <ScheduleView stationId={route.stationId} go={go} />,
   results: (_, go) => <ResultsView go={go} />,
   areas: (route, go) => <AreasView areaId={route.areaId ?? null} go={go} />,
+  imagery: (route, go) => <ImageryView hash={route.sceneHash ?? null} go={go} />,
   changes: (_, go) => <ChangesView go={go} />,
   reports: () => <ReportsView />,
   data: () => <DataView />,
   plan: () => <PlanView />,
+  owner: () => <OwnerView />,
   kiosk: (_, go) => <Kiosk go={go} />,
 };
 

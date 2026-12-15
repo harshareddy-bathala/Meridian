@@ -5,6 +5,9 @@ station is one caller wherever its requests come from. Every MSP request and
 every public API request is also limited by the caller's address, which bounds
 anyone rotating tokens. The station planner, which searches orbits for every
 place it is asked about, has a stricter bucket of its own beside that (D-370).
+The owner surface has a bucket per caller, and sign-in a stricter one (D-382).
+A scene's files under ``/imagery/`` draw on a looser bucket instead of the
+public one, because one viewer asks for dozens of tiles at once (D-376).
 ``/``, ``/assets/``, ``/healthz`` and ``/metrics`` are not limited.
 
 A refused request is answered before routing, with MSP §6's ``rate_limited`` on
@@ -17,7 +20,8 @@ The limiter is built by the application's lifespan from ``Settings`` and read
 from ``app.state`` per request, so a process with ``RATE_LIMITS=off`` — or a
 test that never started the lifespan — has none and passes everything through.
 
-Reference: docs/MSP-SPEC.md §6; docs/DECISIONS.md D-051, D-088, D-202, D-370.
+Reference: docs/MSP-SPEC.md §6; docs/DECISIONS.md D-051, D-088, D-202, D-370,
+D-376.
 """
 
 from __future__ import annotations
@@ -32,17 +36,21 @@ from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from meridian.api.errors import RATE_LIMITED, error_response, public_error_response
+from meridian.api.owner.errors import NO_STORE
 from meridian.api.public.envelope import RATE_LIMITED as PUBLIC_RATE_LIMITED
 from meridian.api.public.envelope import is_public_surface
 from meridian.api.token_bucket import BucketStore, Clock, Rate, retry_after_s
 
 __all__ = [
     "HEARTBEAT_RATE",
+    "IMAGERY_FILES_RATE",
     "MSP_CLIENT_RATE",
     "OBSERVATIONS_RATE",
+    "OWNER_CLIENT_RATE",
     "PLAN_CLIENT_RATE",
     "PRODUCTS_RATE",
     "PUBLIC_CLIENT_RATE",
+    "SIGN_IN_RATE",
     "RateLimitMiddleware",
     "RateLimiter",
 ]
@@ -72,7 +80,24 @@ read costs a query. Six places at once, then one every ten seconds:
 more than a person trying places on a map, and far less than a script
 walking the globe (D-370)."""
 
+OWNER_CLIENT_RATE = Rate(capacity=60, per_second=1)
+"""Per client on ``/owner/``: a person on their own station's page (D-382)."""
+
+SIGN_IN_RATE = Rate(capacity=5, per_second=1 / 60)
+"""Per client on owner sign-in, beside the owner bucket. Guessing a key is
+hopeless at any rate; this bounds what each wrong guess costs, a key lookup."""
+
+_OWNER_PREFIX = "/owner/"
+_SIGN_IN_PATH = "/owner/v1/session"
+
+IMAGERY_FILES_RATE = Rate(capacity=200, per_second=50)
+"""Per client on ``/imagery/``, instead of the public bucket. A viewer opening
+a scene asks for a few dozen tiles at once and more as it is panned; two
+hundred at once, then fifty a second, covers a reader and bounds a script.
+Each file is hashed as it is served, which is the work this bounds (D-376)."""
+
 _PLAN_PATH = "/api/v1/plan"
+_IMAGERY_PREFIX = "/imagery/"
 
 _MSP_PREFIX = "/msp/"
 _TOKEN_ENDPOINTS = {"/heartbeat": "heartbeat", "/observations": "observations"}
@@ -82,7 +107,7 @@ _UNKNOWN_CLIENT = "unknown"
 
 
 class RateLimiter:
-    """D-202's four buckets, the planner's and the products', and which apply."""
+    """D-202's four, the planner's, imagery's, the owner's two and products'."""
 
     def __init__(
         self, *, clock: Clock = time.monotonic, client_header: str = ""
@@ -102,6 +127,9 @@ class RateLimiter:
             "msp": BucketStore(MSP_CLIENT_RATE, clock=clock),
             "public": BucketStore(PUBLIC_CLIENT_RATE, clock=clock),
             "plan": BucketStore(PLAN_CLIENT_RATE, clock=clock),
+            "owner": BucketStore(OWNER_CLIENT_RATE, clock=clock),
+            "sign_in": BucketStore(SIGN_IN_RATE, clock=clock),
+            "imagery_files": BucketStore(IMAGERY_FILES_RATE, clock=clock),
         }
 
     def admit(self, scope: Scope) -> float:
@@ -123,11 +151,10 @@ class RateLimiter:
     def _charges(self, scope: Scope) -> list[tuple[str, str]]:
         path = cast(str, scope["path"])
         headers = _headers(scope)
-        if is_public_surface(path):
-            client = self._client(scope, headers)
-            if path == _PLAN_PATH:
-                return [("public", client), ("plan", client)]
-            return [("public", client)]
+        if path.startswith(_IMAGERY_PREFIX):
+            return [("imagery_files", self._client(scope, headers))]
+        if is_public_surface(path) or path.startswith(_OWNER_PREFIX):
+            return _client_charges(path, scope, self._client(scope, headers))
         if not path.startswith(_MSP_PREFIX):
             return []
         charges = [("msp", self._client(scope, headers))]
@@ -148,6 +175,15 @@ class RateLimiter:
         if peer is None:
             return _UNKNOWN_CLIENT
         return cast(str, peer[0])
+
+
+def _client_charges(path: str, scope: Scope, client: str) -> list[tuple[str, str]]:
+    """The buckets a public or owner request takes from, all keyed by caller."""
+    if path == _PLAN_PATH:
+        return [("public", client), ("plan", client)]
+    if path == _SIGN_IN_PATH and scope.get("method") == "POST":
+        return [("owner", client), ("sign_in", client)]
+    return [("owner" if path.startswith(_OWNER_PREFIX) else "public", client)]
 
 
 def _token_endpoint(path: str) -> str | None:
@@ -176,6 +212,9 @@ def _refusal(path: str, wait_s: float) -> JSONResponse:
     message = f"Too many requests; retry after {seconds} s."
     if is_public_surface(path):
         response = public_error_response(PUBLIC_RATE_LIMITED, message)
+    elif path.startswith(_OWNER_PREFIX):
+        response = error_response(RATE_LIMITED, message)
+        response.headers.update(NO_STORE)
     else:
         response = error_response(RATE_LIMITED, message)
     response.headers["Retry-After"] = str(seconds)

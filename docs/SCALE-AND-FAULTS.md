@@ -113,7 +113,7 @@ done
 
 ## The long run
 
-`deploy/tools/long_run.py` runs the whole compose stack under faults for hours, samples it, and judges it (D-198). Since Stage 24 it also judges the machine's resources, resumes after its own interruption, and seals itself (D-257). The seventy-two hour run is Stage 24's acceptance item and **has not been run**. It is done on the Pi, from `OPERATIONS.md` § The 72-hour acceptance run on the Pi. What follows are its two rehearsals: Stage 21's, then Stage 24's of the sealed tool.
+`deploy/tools/long_run.py` runs the whole compose stack under faults for hours, samples it, and judges it (D-198). Since Stage 24 it also judges the machine's resources, resumes after its own interruption, and seals itself (D-257). The seventy-two hour run is Stage 24's acceptance item and **has not been run**. It is done on a fresh arm64 cloud host of the platform's class, from `OPERATIONS.md` § The 72-hour acceptance run (D-400). The record names the host by instance type and region. What follows are its two rehearsals: Stage 21's, then Stage 24's of the sealed tool.
 
 **The rehearsal, 2026-09-30, 06:59 to 09:09 UTC**, on the laptop above:
 - ten stations under `chaos`, and seed 4471's four platform faults: the scheduler stopped for five minutes, the API paused past a station's timeout, the API restarted and the database restarted;
