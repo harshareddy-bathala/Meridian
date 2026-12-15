@@ -19,9 +19,11 @@ re-registration), D-034 (rotation binds to the station).
 from __future__ import annotations
 
 import json
-import os
 import secrets
 import stat
+import tempfile
+from collections.abc import Iterator
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -90,20 +92,26 @@ class StationCredentials:
     """
 
 
-def _write_secret_file(path: Path, text: str) -> None:
-    """Replace ``path`` with ``text``, atomically, and restrict its mode.
-
-    Written to a sibling temporary file and moved into place, so a power cut
-    leaves either the old contents or the new and never a half-written file. A
-    truncated credential file is worse than an absent one: absent is a station
-    that has not registered, and truncated is a station that cannot register and
-    cannot explain why.
-    """
+@contextmanager
+def _staged_secret(path: Path, text: str) -> Iterator[Path]:
+    """Prepare a complete, private file on the destination filesystem."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(path.name + ".partial")
-    temporary.write_text(text, encoding="utf-8")
-    os.chmod(temporary, SECRET_FILE_MODE)  # noqa: PTH101 — Path has no chmod on 3.11
-    os.replace(temporary, path)  # noqa: PTH105 — Path.replace is the same call
+    # Each writer owns its temporary file, private from the moment it opens.
+    with ExitStack() as cleanup:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=path.parent, delete=False
+        ) as stream:
+            temporary = Path(stream.name)
+            cleanup.callback(temporary.unlink, missing_ok=True)
+            temporary.chmod(SECRET_FILE_MODE)
+            stream.write(text)
+        yield temporary
+
+
+def _write_secret_file(path: Path, text: str) -> None:
+    """Replace the previous credentials in one atomic rename."""
+    with _staged_secret(path, text) as temporary:
+        temporary.replace(path)
 
 
 def ensure_registration_key(path: Path) -> str:
@@ -131,7 +139,13 @@ def ensure_registration_key(path: Path) -> str:
         return path.read_text(encoding="utf-8").strip()
 
     key = secrets.token_urlsafe(REGISTRATION_KEY_BYTES)
-    _write_secret_file(path, key)
+    with _staged_secret(path, key) as temporary:
+        # A hard link publishes the complete key only if the name is still free.
+        # Both first boots must send the same key, even if both saw no file.
+        try:
+            path.hardlink_to(temporary)
+        except FileExistsError:
+            return path.read_text(encoding="utf-8").strip()
     return key
 
 

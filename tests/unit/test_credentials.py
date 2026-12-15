@@ -215,3 +215,21 @@ def test_a_credential_file_written_before_the_flag_existed_reads_as_measured(
 
     assert reloaded is not None
     assert reloaded.simulated is False
+
+
+def test_concurrent_first_registration_keeps_the_first_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Another process finishes registration key creation while ours draws entropy."""
+    path = tmp_path / "registration_key"
+
+    def competing_creation(_size: int) -> str:
+        path.write_text("winning-key", encoding="utf-8")
+        return "late-key"
+
+    monkeypatch.setattr(
+        "meridian_client.credentials.secrets.token_urlsafe", competing_creation
+    )
+    assert ensure_registration_key(path) == "winning-key"
+    assert path.read_text() == "winning-key"
+    assert list(tmp_path.iterdir()) == [path]
