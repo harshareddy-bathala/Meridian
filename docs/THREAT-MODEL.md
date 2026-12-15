@@ -30,6 +30,7 @@ Out of scope: RF-level attacks (jamming, spoofing a satellite downlink), physica
 | A5 | **Station locations** | Stored at full precision; published no more precisely than the station declared (D-082, D-093). |
 | A6 | **Availability during a pass** | A pass is 8–15 minutes and never repeats. Downtime during one is permanent loss, not delay. |
 | A7 | **Backups, snapshots, models and station archives** | A dump holds every token hash and invite hash (§ Backup and restore in `OPERATIONS.md`). Snapshots and models are regenerable from a raw snapshot. A station archive holds a station's queued reports and its products, and by construction neither its token nor its registration key (D-287). |
+| A9 | **Owner keys and sessions** | An owner key lets its holder read one station in full and declare its maintenance (D-381). Stored as a peppered hash, like a token; a session as an unpeppered sha256 of 32 random bytes, absolute twelve hours (D-382). The plaintext key is printed once by the CLI and handed over out of band. |
 | A8 | **Operator data** | Station name and operator label. No contact address is held in the database (D-107). A team-operated station's report address or chat id is in the sender's secret file alone (D-300). |
 
 ## 3. Actors
@@ -38,6 +39,7 @@ Out of scope: RF-level attacks (jamming, spoofing a satellite downlink), physica
 |---|---|---|
 | Anonymous internet client | nothing | the tunnel hostname: `/msp/v0/*`, `/api/v1/*`, `/`, `/healthz`, `/metrics` |
 | Invite holder | one registration | `POST /msp/v0/register` |
+| Station owner | one station's full record and its maintenance windows | `/owner/v1/*`, under a session cookie opened with their key |
 | Registered station | its own identity and assignments | every MSP endpoint, under its bearer token |
 | Compromised station | the same, used hostilely | as above; it holds a valid token |
 | Operator | the deployment | the host, `docker compose`, the CLI inside the image, `deploy/.env` |
@@ -55,6 +57,7 @@ Out of scope: RF-level attacks (jamming, spoofing a satellite downlink), physica
  operator ──▶ host ──▶ docker compose exec ──▶ meridian CLI ──────────────────▶ db   (B4)
  publishers ──▶ uv.lock / npm / base images ──▶ image ──▶ GHCR ──▶ the Pi           (B6)
  notifications ──STARTTLS / HTTPS──▶ SMTP relay or Telegram Bot API, outbound only  (B7)
+ owner's browser ──▶ … front ──▶ api:8000 /owner/v1, cookie + header, never cached    (B8)
 ```
 
 - **B1 — station ↔ MSP.** Untrusted input from the internet, authenticated by bearer token after registration. `meridian.api.msp`.
@@ -63,6 +66,7 @@ Out of scope: RF-level attacks (jamming, spoofing a satellite downlink), physica
 - **B4 — operator CLI.** Trusted, and reached only through the host. `meridian …` inside the image.
 - **B5 — database.** Reachable only inside the compose network (`expose`, never `ports`, in `deploy/docker-compose.yml`).
 - **B6 — supply chain.** Everything that becomes code in the image without being written here.
+- **B8 — the owner surface.** Authenticated by a key exchanged for a session cookie, then by that cookie and, for every change, the `X-Meridian-Owner` header. `meridian.api.owner`. The front forwards `/owner/` and keeps nothing of it.
 - **B7 — outbound notifications.** The `notifications` service connects out to an SMTP relay or Telegram's Bot API to send owner reports (D-304). Nothing connects in. It is the only process holding a recipient or a channel's secret.
 
 ## 5. Threats and mitigations
@@ -163,6 +167,20 @@ Out of scope: RF-level attacks (jamming, spoofing a satellite downlink), physica
 | N-5 | A failing or hanging channel delaying scheduling or changing a result | A process of its own; each attempt times out at 10 s; it writes only its attempts. A test fingerprints five tables across failed deliveries | D-304, D-305; `tests/integration/test_report_send.py::test_a_failed_delivery_leaves_every_stored_result_untouched` | mitigated |
 | N-6 | A report read in transit | STARTTLS with the system's verified certificates, unless an operator turns it off in `[email]`; the Bot API over HTTPS | `meridian.notifications.channels` | mitigated |
 | N-7 | A report sent twice | Delivery is at least once: a crash between sending and recording repeats it. An email's `Message-ID` is the report's, so the copy is recognisably the same | D-305 | accepted |
+
+### B8 — the owner surface
+
+| ID | Threat | Mitigation | Where | Status |
+|---|---|---|---|---|
+| W-1 | One owner reading or changing another station | The station comes from the session, never from a path or a query; a window id of another station answers `not_found`. Tests sign in with two keys for two stations | D-383, D-384; `tests/integration/test_owner_sessions.py` | mitigated |
+| W-2 | A forged request from another site: signing out, declaring or withdrawing a window | The cookie is `SameSite=Strict`, and every change needs `X-Meridian-Owner: 1`, which a form cannot send and a script on another origin cannot send without a preflight the platform never grants | D-208, D-382; `meridian.api.owner.sessions.require_owner_header` | mitigated |
+| W-3 | A script on the page stealing the session | `HttpOnly`; the page's CSP allows scripts from its own origin only and forms nowhere (`form-action 'none'`) | D-382; `meridian.api.security_headers` | mitigated |
+| W-4 | A cookie set or shadowed by another host or path | The `__Host-` prefix: `Secure`, `Path=/`, no domain | D-382 | mitigated |
+| W-5 | An owner's answer kept by the front or Cloudflare and served to someone else | Every owner response, refusals and rate limits included, is `Cache-Control: no-store` with `Vary: Cookie`; the front's `location /` forwards without keeping | D-282, D-382 | mitigated |
+| W-6 | Guessing a key, or loading the database with sign-ins | 256-bit keys; sign-in five at once then one a minute per caller, the owner surface sixty then one a second; a wrong and a revoked key are refused alike | D-202, D-382; `tests/msp_conformance/test_rate_limits.py` | mitigated |
+| W-7 | A key leaked from a shared machine or a paste | `mok_` makes it recognisable; `meridian owner-key revoke` ends it and every session it opened at once; a session lasts twelve hours at most, never extended | D-381, D-382 | mitigated |
+| W-8 | An owner using maintenance to hide a station's failures | Only work not yet begun is taken back, and only in a window declared before it: a pass already under way, or missed before the declaration, keeps its classification. Every window is kept with when it was declared and withdrawn, and by which key | D-384, D-385 | accepted |
+| W-9 | Personal data reaching the database through the owner surface | No column could hold it: keys have no label, windows no note | D-107, D-381 | mitigated |
 
 ## 6. Residual risks
 
