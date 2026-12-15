@@ -10,6 +10,7 @@ const LINKS: { view: View; label: string }[] = [
   { view: "reports", label: "Reports" },
   { view: "data", label: "Data" },
   { view: "plan", label: "Plan" },
+  { view: "owner", label: "Owners" },
   { view: "kiosk", label: "Kiosk" },
 ];
 
