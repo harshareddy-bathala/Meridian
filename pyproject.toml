@@ -192,6 +192,8 @@ convention = "google"
 "deploy/tools/demo_rehearsal.py" = ["T201", "D", "ANN", "PLR", "C90", "BLE001"]
 # Gives a demo stack an area and a simulated scene of it, offline (D-378).
 "deploy/tools/demo_imagery.py" = ["T201", "D", "ANN", "PLR", "C90"]
+# Checks published imagery in a browser, with axe and the policy in force (D-379).
+"deploy/tools/imagery_check.py" = ["T201", "D", "ANN", "PLR", "C90"]
 # The station tier's backup, a host script like backup.py (D-287).
 "deploy/tools/station_archive.py" = ["T201", "D", "ANN", "PLR", "C90"]
 # ARCHITECTURE.md rule 2: only platform/orbit imports propagation libraries.
