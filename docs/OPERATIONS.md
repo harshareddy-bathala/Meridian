@@ -216,6 +216,9 @@ reserve_bytes = 1073741824
 [retention]
 keep_recordings = false   # true keeps each recording after its result is sent
 products_max_bytes = 2147483648   # the product store's cap; oldest evicted first
+
+[products]
+upload = false   # true sends each declared product's bytes to the platform (D-393)
 ```
 
 To replay recordings instead of receiving, name one per assignment:
@@ -1690,7 +1693,19 @@ A decoder names its products in its report, as `{kind, path}` relative to `{outp
 products_max_bytes = 2147483648   # the store's cap; the oldest products go first
 ```
 
-The platform records each declared product as a `products` row. `/api/v1/observations` publishes kind, sha256 and size, never the uri. **No product is uploaded**: MSP defines no transfer yet (D-029), so the bytes stay on the station, and one evicted there is not reported.
+The platform records each declared product as a `products` row. `/api/v1/observations` publishes kind, sha256 and size, never the uri. **By default no product is uploaded**: the bytes stay on the station, and one evicted there is not reported.
+
+**To send them to the platform** (MSP §4.5, D-392, D-393), set it in the station's file and restart the client:
+
+```toml
+[products]
+upload = true
+```
+
+- **What is sent:** each product an acknowledged observation declared, one per tick, oldest first. Each upload is a `PUT /msp/v0/products/<sha256>` of up to 64 MiB, over the station's own uplink.
+- **The queue:** `<state_dir>/uploads/`, one empty file per hash still to send. It survives a restart. A product evicted from the store before it was sent is dropped from the queue, with a warning in the log.
+- **A refusal that cannot change** (`unknown_product`, `hash_mismatch`, `malformed`) drops the entry and logs an error. A `hash_mismatch` means the station's copy no longer matches its declaration, so check the disk.
+- **On the platform**, the bytes land on the `products` volume, named by hash, and `product_blobs` records each one. `meridian_msp_product_uploads_total` counts uploads by result. Nothing serves them publicly.
 
 ### Horizon and interference profiles
 
@@ -1751,7 +1766,7 @@ Who holds each record, for how long, and what loses it (D-129, D-281). Every fig
 | `outbox/failed/` — a report the platform refused, or one too old to send | the station | until a person deletes it | the station's disk is lost |
 | `captures/<folder>/` recording | the station | until its result is handed to the outbox; for ever with `keep_recordings = true` (D-123) | the result is handed over, by design |
 | `captures/<folder>/` manifest, decoder report, logs | the station | thirty days after hand-over (D-123) | pruned, by design |
-| `products/<sha256>` — decoded products | **the station, and only the station**: the platform holds the hash and size (D-029, D-176) | under `products_max_bytes`, 2 GiB by default; oldest evicted first | evicted, or the station's disk is lost, unless archived (§ Archiving a station) |
+| `products/<sha256>` — decoded products | **the station**; the platform also holds the bytes once the station has sent them with `[products] upload = true` (D-392, D-393), and otherwise the hash and size only (D-176) | under `products_max_bytes`, 2 GiB by default; oldest evicted first | evicted, or the station's disk is lost, unless archived (§ Archiving a station) |
 | `held.json` — the assignments the station holds | the platform, for the assignment; the station, for what it holds | until the work is handed over | a damaged file stops the client rather than being read as empty (§ Failure recovery) |
 | `credentials.json`, `registration_key` | the station | for the station's life; never copied by any tool here | § Failure recovery says what to do |
 
@@ -1817,7 +1832,7 @@ python deploy/tools/backup.py --out backups/meridian-$(date -u +%F).dump
 
 **A dump is a secret.** It holds every station's token hash and every invite. `backups/` and `*.dump` are gitignored; keep them off shared drives.
 
-**A dump is not the whole deployment.** It takes nothing from the ingest raw store, which holds external artefacts exactly as they were retrieved and cannot be recreated without going back to a source that may no longer serve them (D-141). `backup.py` names that path on every run; copying it is § External archive ingest above. Nor does it take the dataset snapshots (D-144); § Dataset snapshots above.
+**A dump is not the whole deployment.** It takes nothing from the ingest raw store, which holds external artefacts exactly as they were retrieved and cannot be recreated without going back to a source that may no longer serve them (D-141). `backup.py` names that path on every run; copying it is § External archive ingest above. Nor does it take the dataset snapshots (D-144); § Dataset snapshots above. Nor the products stations have sent, which are files on the `products` volume, named by hash (D-392). A station keeps its own copy only until its store's cap evicts it, so copy the volume on the dump's schedule if those products matter: `docker run --rm -v meridian_products:/p:ro -v "$PWD/backups:/out" alpine tar -C /p -czf /out/products-$(date -u +%F).tgz .`
 
 ### Restore
 
