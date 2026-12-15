@@ -34,6 +34,7 @@ from rasterio.enums import Resampling
 from rasterio.transform import Affine
 from rasterio.warp import reproject
 
+from meridian_ingest.imagery.model_checks import MAX_SIDE_PX
 from meridian_ingest.imagery.model_geometry import Bounds
 
 __all__ = ["ControlGrid", "PlacedSwath", "pixel_positions", "warp_swath"]
@@ -74,11 +75,10 @@ class PlacedSwath:
     """``(dx, 0, west, 0, -dy, north)`` in degrees."""
     resolution_m: float
     """The picture's pixel on the ground, north to south."""
-
-    @property
-    def covered_share(self) -> float:
-        """The share of the picture's pixels the swath covered, in ``[0, 1]``."""
-        return float(np.mean(self.gray_alpha[1] == _OPAQUE))
+    covered_share: float
+    """The share of the box's area the swath covered, in ``[0, 1]``: from the
+    warped coverage before it is cut to whole pixels, and with the grid's last
+    row and column counted only for the part of them inside the box."""
 
 
 def pixel_positions(
@@ -169,6 +169,10 @@ def warp_swath(
     dx = dy / math.cos(centre)
     width = max(1, math.ceil((east - west) / dx))
     height = max(1, math.ceil((north - south) / dy))
+    if max(width, height) > MAX_SIDE_PX:
+        raise ValueError(
+            f"a {width} by {height} picture is over {MAX_SIDE_PX} pixels a side"
+        )
     transform = (dx, 0.0, west, 0.0, -dy, north)
 
     source = np.stack([channel, np.full_like(channel, _OPAQUE)])
@@ -177,18 +181,43 @@ def warp_swath(
         source,
         placed,
         src_crs=CRS.from_string(WGS84),
-        src_geoloc_array=np.stack([lon_deg, lat_deg]),
+        src_geoloc_array=np.stack([_corners(lon_deg), _corners(lat_deg)]),
         dst_transform=Affine(*transform),
         dst_crs=CRS.from_string(WGS84),
         resampling=Resampling.bilinear,
         init_dest_nodata=False,
     )
+    inside = np.outer(
+        _inside_share(north - south, dy, height), _inside_share(east - west, dx, width)
+    )
+    share = float(np.sum(placed[1] / _OPAQUE * inside) / np.sum(inside))
     covered = placed[1] >= _HALF_COVERED
     placed[0] = np.where(covered, placed[0], 0)
     placed[1] = np.where(covered, _OPAQUE, 0)
     return PlacedSwath(
-        gray_alpha=placed, transform=transform, resolution_m=resolution_km * 1000.0
+        gray_alpha=placed,
+        transform=transform,
+        resolution_m=resolution_km * 1000.0,
+        covered_share=share,
     )
+
+
+def _corners(centres: Grid) -> Grid:
+    """Each pixel's top-left corner, from the positions of pixel centres.
+
+    GDAL's geolocation arrays place a pixel by its top-left corner, and ours
+    are centres; handing it centres shifts the picture half a pixel along both
+    of the swath's axes. The corner is half a pixel back along each, by the
+    local slope of the positions.
+    """
+    along_rows, along_cols = np.gradient(centres)
+    return np.asarray(centres - 0.5 * along_rows - 0.5 * along_cols, dtype=np.float64)
+
+
+def _inside_share(span: float, step: float, count: int) -> Grid:
+    """How much of each of ``count`` cells of ``step`` lies within ``span``."""
+    starts = np.arange(count) * step
+    return np.clip((span - starts) / step, 0.0, 1.0)
 
 
 def _median_step_km(lat_deg: Grid, lon_deg: Grid) -> float:

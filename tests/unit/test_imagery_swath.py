@@ -219,3 +219,30 @@ def _inside_outline(
         at = ax + (y - ay) * (bx - ax) / (by - ay)
         inside ^= crosses & (x < at)
     return inside
+
+
+_Y, _X = np.indices((48, 48))
+_LAT, _LON = (23.5 - _Y) * 0.01, (_X - 23.5) * 0.01
+"""A plain 0.01° grid whose pixel centres are known exactly (Codex, S-7)."""
+
+
+@pytest.mark.parametrize("axis", ["x", "y"])
+def test_a_pixels_position_is_its_centre_not_its_corner(axis: str) -> None:
+    channel = (4 * (_X if axis == "x" else _Y)).astype(np.uint8)
+    placed = warp_swath(channel, _LAT, _LON, box=Bounds(-0.24, -0.24, 0.24, 0.24))
+    dx, _, west, _, e, north = placed.transform
+    at = (west + dx * 20.5) if axis == "x" else -(north + e * 20.5)
+    expected = 4 * (at / 0.01 + 23.5)
+    assert float(placed.gray_alpha[0, 20, 20]) == pytest.approx(expected, abs=0.6)
+
+
+def test_a_box_half_covered_is_counted_half_covered() -> None:
+    placed = warp_swath(
+        _X.astype(np.uint8), _LAT, _LON, box=Bounds(-0.48, -0.2, 0, 0.2)
+    )
+    assert placed.covered_share == pytest.approx(0.5, abs=0.01)
+
+
+def test_a_picture_too_large_is_refused_before_it_is_drawn() -> None:
+    with pytest.raises(ValueError, match="pixels a side"):
+        warp_swath(_X.astype(np.uint8), _LAT, _LON, box=Bounds(-60, -0.2, 60, 0.2))
