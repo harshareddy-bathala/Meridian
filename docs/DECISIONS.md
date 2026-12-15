@@ -2332,7 +2332,7 @@ To be settled before Stage 26 begins, together with SC-7's target. **SC-7 cannot
 
 ## D-107 — An owner's contact address is personal data, and `PROJECT.md` §16 says none is held
 
-**2026-09-14 · open**
+**2026-09-14 · open; settled 2026-12-15 as (c) by D-381**
 
 §16: *"No personal data is collected, stored or processed."* Owner reports (D-098) need an email address or a Telegram chat identifier. `stations.operator` is a display name taken from MSP §4.1, not a contact.
 
@@ -7351,6 +7351,54 @@ The roadmap's last page is for someone who owns no station and is deciding wheth
 
 ---
 
+## D-381 — An owner is a key bound to one station, issued at the command line and held only as its hash
+
+**2026-12-15 · accepted** · *`deploy/migrations/sql/0033_owners.sql`; `meridian/store/owner_keys.py`; `meridian/cli_owner.py`, `meridian owner-key create|list|revoke`; `meridian/cli.py`, and their tests; Stage 39, which reserved D-381–D-389 and migration 0033 (D-380 went to the highspy update). **Settles D-107 as option (c).** Applies D-017, D-034 and D-201.*
+
+Stage 39's owner page needs to know who may read a station in full and declare its maintenance. D-107 asked how to hold an owner's contact. Option (c) holds none: an owner reads their reports on an authenticated page.
+
+**Decision.**
+- **`meridian owner-key create --station-id st_…`** prints a key once, `mok_` followed by 32 random bytes from `secrets.token_urlsafe`. The prefix makes a key found in a log or a paste recognisable for what it is. The key alone goes to standard output, for a pipe, and its number to standard error. It is handed over out of band, like an invite.
+- **Only the peppered hash is stored**, `sha256(pepper ‖ key)`, as a station's bearer token is (D-017). The key is a long-lived credential, so a read-only copy of the table must not be enough to confirm a guess. During a pepper rotation (D-201), a key found under the previous pepper is rehashed under the current one on use, so a rotation finishes for owners as they sign in.
+- **Bound to one station**, by a foreign key, so a key reads one station and nothing else. A station may have several keys, one for each person who should see it, and each is revoked on its own.
+- **Revoked, never deleted.** Revoking ends every session the key opened. A maintenance window keeps naming the key that declared it.
+- **Nothing about the person**: no name, no address, no contact, and not even a label, since a label is where a name would go. Keys are told apart by number and creation date. `PROJECT.md` §16 stands as written.
+
+*Rejected: email sign-in links.* They need an address, which is option (a), and a mail sender in the sign-in path.
+
+*Rejected: the station's own bearer token as the owner's key.* That credential lives on the station's disk and is rotated by D-034, and whoever can read the Pi is not necessarily the owner.
+
+---
+
+## D-382 — Owners sign in on a surface of their own, with a cookie no script or other site can use, and no cache keeps an answer
+
+**2026-12-15 · accepted** · *`meridian/store/owner_sessions.py`; `meridian/api/owner/{errors,sessions}.py`; `meridian/api/models/owner.py`; `meridian/api/app.py`; `tests/integration/test_owner_sessions.py`; Stage 39. Follows D-381. Applies D-084, D-208, D-282 and D-369.*
+
+**Decision.**
+- **`/owner/v1`, beside the public API and MSP**, with its own error table in the platform's two-field body (D-084): `unauthorized`, `bad_request`, `not_found`. MSP is unchanged, and nothing about an owner travels on its wire. The routes are left out of `/openapi.json`, which is the public API's reference: the data page reads it and the front keeps it (D-369).
+- **Sign-in exchanges a key for a session.** `POST /owner/v1/session` with `{"key": …}` sets `__Host-meridian_owner`. It is `HttpOnly`, so the page's script cannot read it. It is `Secure` with `Path=/` and no domain, as the `__Host-` prefix requires, so no other host or path can set or shadow it. It is `SameSite=Strict`, so another site cannot send it. A wrong key and a revoked key are refused with the same words, so the answer says nothing about which keys exist.
+- **A session is 32 random bytes, stored as an unpeppered SHA-256.** It is short-lived, as an invite is, so the pepper buys nothing. It lasts twelve hours, absolute and never extended by use. It ends at sign-out, at expiry, or when its key is revoked, and the reader checks all three on every request. Ending is stamped no earlier than opening, because the database's clock and the platform's need not agree to the microsecond.
+- **Every change needs the cookie and `X-Meridian-Owner: 1`, sign-in and sign-out included.** A form on another site cannot set a custom header, and a script there cannot send one without a CORS preflight the platform never grants (D-208). A forged request therefore fails even where a browser ignores `SameSite`.
+- **No cache keeps an owner's answer.** Every response, refusals included, is `Cache-Control: no-store` with `Vary: Cookie`. The front forwards `/owner/` without keeping it (D-282's `location /`), and the header holds for any cache after it, Cloudflare's included.
+
+*Rejected: a bearer token in `localStorage`.* Any script that runs on the page can read it, and the page is a dashboard of third-party map tiles.
+
+*Rejected: a sliding session.* A cookie lifted from a shared machine would then last as long as someone kept using it.
+
+---
+
+## D-383 — An owner reads their own station in full, and the station comes from the session, never the request
+
+**2026-12-15 · accepted** · *`meridian/api/owner/station.py`; `meridian/api/models/owner.py`; `tests/integration/test_owner_sessions.py`; Stage 39. Follows D-382. Applies D-082 and D-093.*
+
+**Decision.**
+- **Every owner read takes the station id from the session.** Nothing in a path or query names a station, so there is no parameter an owner could change to read another one. A test signs in with two keys for two stations, and each sees only its own.
+- **No public rounding.** `GET /owner/v1/station` gives the position at the precision the station registered with, the `location_precision_decimals` the public pages round it to (D-082), and the client's latest heartbeat: its state, what it is listening to and its clock offset. `GET /owner/v1/station/assignments` gives every decision whose window has not closed, to the second, where the public schedule widens windows to whole minutes (D-093). An owner planning around a pass needs the window the station was actually given.
+- **Every answer is `no-store`**, as D-382 requires.
+- Diagnoses in full, the receive chain's record, the owner's reports, received images and the receptions export follow on the same rules.
+
+---
+
 ## Open
 
 All four questions carried from `MSP-SPEC.md` §9 are now resolved.
@@ -7753,6 +7801,9 @@ All four questions carried from `MSP-SPEC.md` §9 are now resolved.
 | D-368 the success criteria, published from a sealed run | `platform/src/meridian/reports/criteria.py`; `platform/src/meridian/cli_report.py`; `platform/src/meridian/api/public/{reports,models/criteria}.py`; `platform/src/meridian/config.py`; `deploy/{docker-compose.yml,.env.example}`; `dashboard/src/{Criteria,criteria,Reports}.ts(x)`; `dashboard/src/app.css`; `deploy/front/snapshot-routes.txt`; `docs/{THREAT-MODEL,OPERATIONS}.md`; `tests/unit/{test_report_criteria,test_public_privacy}.py`; `tests/integration/test_public_reports_endpoint.py` |
 | D-369 the data page and the public cut of an evidence package | `platform/src/meridian/public_precision.py`; `platform/src/meridian/datasets/{evidence_config,evidence_public,evidence_dataset,evidence_datasheet,evidence_index}.py`; `platform/src/meridian/cli_dataset.py`; `platform/src/meridian/api/public/{datasets,models/datasets,window_privacy,surface}.py`; `platform/src/meridian/config.py`; `deploy/{docker-compose.yml,.env.example,Dockerfile}`; `.dockerignore`; `deploy/front/{nginx.conf,snapshot-routes.txt}`; `deploy/tools/front_warm.py`; `dashboard/src/{Data,datasets,apiReference,credits,InlineParts,ReleaseNotes,releaseNotes,route,Nav,App}.ts(x)`; `dashboard/src/app.css`; `analysis/configs/dataset.toml.example`; `docs/{THREAT-MODEL,OPERATIONS}.md`; `tests/unit/{test_evidence_publish,test_evidence_config,test_public_privacy,test_front_warm,test_front_config}.py`; `tests/integration/test_public_datasets_endpoint.py` |
 | D-370 the station planner, and the batched coarse scan | `platform/src/meridian/api/public/{plan,plan_search,plan_model,models/plan,models/plan_model,surface}.py`; `platform/src/meridian/orbit/{pass_search,skyfield_service,range_rate}.py`; `platform/src/meridian/prediction/planner_file.py`; `platform/src/meridian/cli_model.py`; `platform/src/meridian/config.py`; `platform/src/meridian/api/rate_limits.py`; `platform/src/meridian/log_redaction.py`; `deploy/front/nginx.conf`; `deploy/{docker-compose.yml,.env.example}`; `dashboard/src/{Plan,plan,route,Nav,App,WaysIn}.ts(x)`; `dashboard/src/app.css`; `docs/{THREAT-MODEL,OPERATIONS}.md`; `tests/unit/{test_station_plan,test_pass_search,test_pass_windows_reference,test_public_privacy,test_front_config,test_log_redaction}.py`; `tests/integration/test_public_plan_endpoint.py`; `dashboard/src/plan.test.ts` |
+| D-381 owner keys, hashed, bound to one station | `deploy/migrations/sql/0033_owners.sql`; `platform/src/meridian/store/owner_keys.py`; `platform/src/meridian/{cli_owner,cli}.py`; `tests/integration/test_store_owner_keys.py` |
+| D-382 owner sign-in on its own surface | `platform/src/meridian/store/owner_sessions.py`; `platform/src/meridian/api/owner/{errors,sessions}.py`; `platform/src/meridian/api/models/owner.py`; `platform/src/meridian/api/app.py`; `tests/integration/test_owner_sessions.py` |
+| D-383 owner reads, from the session's station | `platform/src/meridian/api/owner/station.py`; `platform/src/meridian/api/models/owner.py`; `tests/integration/test_owner_sessions.py` |
 
 **On the joint review.** `MSP-SPEC.md` required a joint review by all three team members before Phase 1 implementation began. That review did not take place as a meeting. D-012 through D-022 were written instead: every gap the review would have been convened to find is recorded above with its reasoning and its rejected alternative, and the specification is frozen at 0.1 by that written record.
 
