@@ -7883,7 +7883,7 @@ D-392 lets a station send a declared product. This is when and how the reference
 
 ## D-394 — A received image is placed from the orbit flown and nominal nadir, and how far that is from the truth is measured, never assumed
 
-**2026-12-15 · proposed** · *`platform/src/meridian/orbit/scan_geometry.py`; `ingest/src/meridian_ingest/imagery/coastline.py`; `tests/unit/{test_scan_geometry,test_imagery_coastline}.py`; Stage 40. Settled with Codex as S-6 on the board. Applies D-230, D-392 and rule 1.*
+**2026-12-15 · proposed** · *`platform/src/meridian/orbit/scan_geometry.py`; `ingest/src/meridian_ingest/imagery/{coastline,swath}.py`; `tests/unit/{test_scan_geometry,test_imagery_coastline,test_imagery_swath}.py`; Stage 40. Settled with Codex as S-6 on the board. Applies D-230, D-392 and rule 1.*
 
 Stage 40 places a received LRPT image on the ground: control points from the pass's own element set and the instrument's scan, cross-checked against the decoder's own projection and against coastlines, with a stated error. This entry settles the geometry and the rules around it. Reading the decoder's metadata, the warp and the publishing follow in later parts.
 
@@ -7909,6 +7909,17 @@ Stage 40 places a received LRPT image on the ground: control points from the pas
   - **The verdict.** `consistent` needs at least 20 matches, in at least three of the swath's five strips, and a 95th percentile within 10 km. Anything else is `unverified`, with the reason in words.
   - The tests draw each image analytically at a known shift, so the expected offset is arithmetic in the test, not a property of the code. A perfect placement measures 0 km. Shifts of 4 and 7 km are consistent and measured to within 1.5 km. Shifts of 14 and 20 km are unverified. Cloud beside the coast adds unmatched crossings and no false residual. An image without coast, or with too few matches, says so.
   - An image spanning the antimeridian is refused, not guessed at.
+
+- **The warp** (`meridian_ingest.imagery.swath`) takes the control grid to a picture.
+  - Every pixel's position is interpolated bilinearly between control points, every 16 to 32 rows and columns. On the fixture pass that follows the scan to under 0.2 km, well under a pixel.
+  - Nothing is extrapolated: the image is cut to its outermost control rows and columns.
+  - A control grid with a gap is refused, not bridged: a gap is a line time the decoder did not give, and bridging it would be guessing one.
+  - The positions go to GDAL's geolocation-array transformer, through rasterio's `src_geoloc_array`, which is built for rasters whose pixels each have their own longitude and latitude. The result is a north-up EPSG:4326 picture with square pixels at its centre latitude, as Stage 38's scenes have, plus an alpha band for what the swath covered. The pixel size is the swath's own median pixel on the ground.
+  - The coastline check reads the positions in the swath's own rows and columns, before any resampling, so the warp's resampling adds nothing to the measured error.
+- **Stage 40's georeferencing test** flies a fixture pass on a synthetic Meteor-like element set (sun-synchronous, about 820 km), with a nominal scan table that is not the instrument's. Its image is drawn from the true ground under each pixel with an oblique coast.
+  - Placed with the right line times, it is `consistent`, with a 95th percentile under 2 km.
+  - Placed with line times two seconds late, about 14 km along the track, it is `unverified`.
+  - A feature placed off-centre lands where its position says. Flipping either axis of the positions fails that test.
 
 *Rejected: inferring per-row times from the pass window and the line count.* It would place an image whose timing nobody measured, and the error would look like a property of the orbit.
 
@@ -8382,7 +8393,7 @@ All four questions carried from `MSP-SPEC.md` §9 are now resolved.
 | D-391 registering again is safe in every state | `client/src/meridian_client/{register_station,credentials}.py`; `tests/unit/{test_register_command,test_credentials}.py`; `tests/msp_conformance/test_register_command.py` |
 | D-392 a declared product's bytes sent to the platform itself, by hash (MSP 0.4) | `platform/src/meridian/api/msp/products.py`; `platform/src/meridian/observations/received_products.py`; `platform/src/meridian/store/product_blobs.py`; `deploy/migrations/sql/0034_product_transfer.sql`; `tests/msp_conformance/test_products_endpoint.py`, `tests/unit/test_received_products.py` |
 | D-393 the client sends a product once acknowledged, one per tick, when told to | `client/src/meridian_client/product_uploads.py`; `client/src/meridian_client/station_loop.py`; `client/src/meridian_client/station_config.py`; `tests/unit/test_product_uploads.py` |
-| D-394 a received image placed from the orbit flown and nominal nadir; its error measured | `platform/src/meridian/orbit/scan_geometry.py`; `ingest/src/meridian_ingest/imagery/coastline.py`; `tests/unit/{test_scan_geometry,test_imagery_coastline}.py` |
+| D-394 a received image placed from the orbit flown and nominal nadir; its error measured | `platform/src/meridian/orbit/scan_geometry.py`; `ingest/src/meridian_ingest/imagery/{coastline,swath}.py`; `tests/unit/{test_scan_geometry,test_imagery_coastline,test_imagery_swath}.py` |
 
 **On the joint review.** `MSP-SPEC.md` required a joint review by all three team members before Phase 1 implementation began. That review did not take place as a meeting. D-012 through D-022 were written instead: every gap the review would have been convened to find is recorded above with its reasoning and its rejected alternative, and the specification is frozen at 0.1 by that written record.
 
