@@ -23,6 +23,7 @@ from pathlib import Path
 import pytest
 
 from meridian_client.reception import (
+    bench_rotator,
     null_rotator,
     protocols,
     reception_executor,
@@ -55,6 +56,7 @@ def public_members(cls: type) -> set[str]:
         (synthetic_receivers.FileReplayReceiver, RECEIVER_SURFACE),
         (protocols.RotatorController, ROTATOR_SURFACE),
         (null_rotator.NullRotator, ROTATOR_SURFACE),
+        (bench_rotator.BenchRotator, ROTATOR_SURFACE),
         (protocols.Decoder, DECODER_SURFACE),
         (subprocess_decoder.SubprocessDecoder, DECODER_SURFACE),
         (protocols.DecodeRun, DECODE_RUN_SURFACE),

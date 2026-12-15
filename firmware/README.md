@@ -35,3 +35,24 @@ library metadata in a temporary directory, runs the same C++ handler on the
 host against a fixed transcript and compiles for `arduino:renesas_uno:unor4wifi`.
 It never uploads. For an offline repeat, install the core first and set
 `PARSER_ARCHIVE` to the downloaded archive. The digest check still runs.
+
+## Exercise the whole simulated path
+
+Install Hamlib's `rotctld` on the test host and run from the repository root
+
+```sh
+uv run --frozen bash firmware/check.sh --hamlib
+```
+
+This connects the opt-in `BenchRotator` to a dedicated loopback daemon, through
+a Linux pseudo-terminal to the compiled handler. It tries three simulated
+positions and closes both processes. No real serial port is opened. The
+[Hamlib daemon interface](https://manpages.debian.org/unstable/libhamlib-utils/rotctld.1.en.html)
+is limited here to set (`P`), query (`p`) and stop (`S`).
+
+The caller provides a function from `CapturePlan` to one azimuth/elevation
+pair in degrees. Preparation compares the readback at 0.1° resolution.
+A failed prepare refuses the capture. Release logs any unconfirmed stop.
+Each exchange has a one-second deadline. The adapter has no station setting
+or default port. The fixed antenna keeps `NullRotator`. Continuous tracking
+needs a pointing source and measured slew times first (D-066, D-126).

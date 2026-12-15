@@ -48,9 +48,8 @@ EL10.1
 AZ360.0
 EL90.0
 EXPECTED
-if [[ ${1:-} == --peer ]]; then
-    ./bench
-    exit 0
+if [[ ${1:-} == --hamlib ]]; then
+    python "$here/round_trip.py" "$build/bench"
 fi
 arduino-cli compile -j 2 --fqbn arduino:renesas_uno:unor4wifi \
     --library "$build/parser" --build-path "$build/uno" "$here/rotator"
