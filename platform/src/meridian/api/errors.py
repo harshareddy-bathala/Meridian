@@ -48,6 +48,7 @@ from meridian.api.public.envelope import (
 from meridian.api.public.envelope import SERVER_ERROR as PUBLIC_SERVER_ERROR
 
 __all__ = [
+    "HASH_MISMATCH",
     "INVALID_INVITE",
     "MALFORMED",
     "MSP_ERRORS",
@@ -57,6 +58,7 @@ __all__ = [
     "STATUS_FOR_CODE",
     "UNAUTHORIZED",
     "UNKNOWN_ASSIGNMENT",
+    "UNKNOWN_PRODUCT",
     "UNSUPPORTED_VERSION",
     "MspError",
     "error_body",
@@ -68,7 +70,7 @@ __all__ = [
 
 _log = logging.getLogger(__name__)
 
-# The eight stable codes of MSP §6, with the status each is served at. Named
+# The stable codes of MSP §6, with the status each is served at. Named
 # constants rather than bare strings because these are the only field a client may
 # branch on: a typo in one is a client that never matches, and it is silent.
 INVALID_INVITE = "invalid_invite"
@@ -81,6 +83,10 @@ UNSUPPORTED_VERSION = "unsupported_version"
 # (D-202). D-051 deferred the limiter and records the objections it answers.
 RATE_LIMITED = "rate_limited"
 SERVER_ERROR = "server_error"
+# MSP 0.4's product transfer (§4.5, D-392). Additive under §6: a client that
+# does not know them treats them as any 4xx.
+UNKNOWN_PRODUCT = "unknown_product"
+HASH_MISMATCH = "hash_mismatch"
 
 STATUS_FOR_CODE = {
     INVALID_INVITE: HTTPStatus.FORBIDDEN,
@@ -93,6 +99,8 @@ STATUS_FOR_CODE = {
     UNSUPPORTED_VERSION: HTTPStatus.BAD_REQUEST,
     RATE_LIMITED: HTTPStatus.TOO_MANY_REQUESTS,
     SERVER_ERROR: HTTPStatus.INTERNAL_SERVER_ERROR,
+    UNKNOWN_PRODUCT: HTTPStatus.NOT_FOUND,
+    HASH_MISMATCH: HTTPStatus.UNPROCESSABLE_ENTITY,
 }
 """Every code MSP §6 defines, and the status it is served at.
 

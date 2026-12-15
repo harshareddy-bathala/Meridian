@@ -119,6 +119,10 @@ class Settings:
     the API container sees it, or empty for none: ``/api/v1/plan`` then lists
     each pass's peak with no predicted yield (D-370). Defaulted, for the reason
     ``verdict_model`` is."""
+    products_dir: str = ""
+    """Where the API keeps the products stations send, as the container sees
+    it, or empty for none: ``PUT /msp/v0/products`` then answers
+    ``unknown_product`` (D-392). Compose names a volume here."""
 
     @property
     def psycopg_url(self) -> str:
@@ -329,6 +333,7 @@ def load_settings(*, secrets_held: frozenset[str] = EVERY_SECRET) -> Settings:
         report_criteria=os.environ.get("REPORT_CRITERIA", "").strip(),
         evidence_index=os.environ.get("EVIDENCE_INDEX", "").strip(),
         plan_model=os.environ.get("PLAN_MODEL", "").strip(),
+        products_dir=os.environ.get("PRODUCTS_DIR", "").strip(),
     )
 
     check_settings(settings, secrets_held)

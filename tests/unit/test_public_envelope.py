@@ -42,16 +42,17 @@ def test_each_public_code_is_served_at_its_status(
 
 
 def test_msp_gains_no_code_from_the_public_surface_existing() -> None:
-    """MSP §6's table stays exactly the eight codes the specification lists.
+    """MSP §6's table stays exactly the ten codes the specification lists.
 
     Its own docstring promises a code absent from it cannot be sent, which is
     what stops an endpoint inventing a ninth. `not_found` is the code the public
     API needed and the one most likely to be added here by someone who had not
-    read D-084 — so it is named explicitly rather than left to a count.
+    read D-084 — so it is named explicitly rather than left to a count. The
+    two beyond the first eight are 0.4's, for product transfer (D-392).
     """
     assert NOT_FOUND not in STATUS_FOR_CODE
     assert INVALID_QUERY not in STATUS_FOR_CODE
-    assert len(STATUS_FOR_CODE) == 8
+    assert len(STATUS_FOR_CODE) == 10
 
 
 def test_a_code_outside_the_table_cannot_be_raised() -> None:
