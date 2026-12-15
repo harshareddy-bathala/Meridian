@@ -25,6 +25,7 @@ from meridian_client.credentials import (
     StationCredentials,
     ensure_registration_key,
     load_credentials,
+    restore_registration_key,
     save_credentials,
 )
 
@@ -233,3 +234,24 @@ def test_concurrent_first_registration_keeps_the_first_key(
     assert ensure_registration_key(path) == "winning-key"
     assert path.read_text() == "winning-key"
     assert list(tmp_path.iterdir()) == [path]
+
+
+def test_a_key_kept_in_the_credentials_is_put_back_once(tmp_path: Path) -> None:
+    path = tmp_path / "registration_key"
+
+    restore_registration_key(path, "the-old-key")
+    restore_registration_key(path, "the-old-key")
+
+    assert path.read_text(encoding="utf-8") == "the-old-key"
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert list(tmp_path.iterdir()) == [path]
+
+
+def test_a_different_key_already_there_is_never_overwritten(tmp_path: Path) -> None:
+    path = tmp_path / "registration_key"
+    path.write_text("another-key", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="different registration key"):
+        restore_registration_key(path, "the-old-key")
+
+    assert path.read_text(encoding="utf-8") == "another-key"

@@ -32,6 +32,7 @@ __all__ = [
     "StationCredentials",
     "ensure_registration_key",
     "load_credentials",
+    "restore_registration_key",
     "save_credentials",
 ]
 
@@ -147,6 +148,31 @@ def ensure_registration_key(path: Path) -> str:
         except FileExistsError:
             return path.read_text(encoding="utf-8").strip()
     return key
+
+
+def restore_registration_key(path: Path, key: str) -> None:
+    """Put back a registration key the credential file still holds.
+
+    A rotation (D-034) is proven by the key the station has always had. If the
+    key's own file was lost but ``credentials.json`` kept a copy, the copy is
+    written back before the request is sent, so the rotation presents the old
+    key rather than a fresh one the platform has never seen.
+
+    Raises:
+        ValueError: A different key is already there. The two files disagree
+            about who this station is, and neither may be guessed.
+    """
+    with _staged_secret(path, key) as temporary:
+        try:
+            path.hardlink_to(temporary)
+        except FileExistsError:
+            held = path.read_text(encoding="utf-8").strip()
+            if held != key:
+                message = (
+                    f"{path} holds a different registration key from the one in "
+                    "the credentials; neither can be chosen for you"
+                )
+                raise ValueError(message) from None
 
 
 def save_credentials(path: Path, credentials: StationCredentials) -> None:

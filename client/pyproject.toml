@@ -19,6 +19,7 @@ dependencies = [
 [project.scripts]
 meridian-station = "meridian_client.station:main"
 meridian-replay = "meridian_client.replay:main"
+meridian-register = "meridian_client.register_station:main"
 
 [build-system]
 requires = ["hatchling"]
