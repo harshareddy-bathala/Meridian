@@ -7653,6 +7653,34 @@ Part 8 puts imagery where a reader already looks: an area's page, the Changes pa
 ---
 
 
+## D-379 — The runbook's three areas are the first public set, imagery is checked live and in a browser, and an area a swath does not cover shows no scene from it
+
+**2026-12-15 · accepted** · *`docs/OPERATIONS.md` § Imagery; `deploy/tools/imagery_check.py`; `pyproject.toml`; `docs/SOFTWARE-IMPLEMENTATION-ROADMAP.md`; Stage 38. Applies D-134, D-220, D-326, D-366 and D-371 to D-378.*
+
+Part 9 closes Stage 38 against its gate: *a scene fetched live from each source is shown, with latitude and longitude marked, every marker explained and cited, a caption that regenerates, and downloads that open at the right place; with every source unreachable, the page serves what was last published and says how old it is.* Until now every test had run on synthetic pixels with no socket (D-142). This is the first time the pipeline met the archives.
+
+**Decision.**
+- **The first public set is the runbook's three areas.** Bengaluru urban (77.46–77.75 E, 12.83–13.14 N), Bandipur forest (76.20–76.75 E, 11.60–11.85 N) and Mandya farmland (76.50–77.20 E, 12.30–12.80 N): a city, a forest and farmland, each a box (D-326). They are published on the cloud host once this stage is merged, as D-366 left to each deployment. Imagery refreshes there daily under the 5 GiB cap (D-375), with both gazetteers chosen by an area's size (D-374).
+- **The gate was run live, on a stack built from this branch,** on 2026-12-15, with the three areas registered, reported and summarised as `OPERATIONS.md` § Publishing areas says:
+  - **Seven of the nine area and source pairs published a scene.** Bengaluru has all three classes: Sentinel-2C of 23 November with no cloud over the box, Landsat, and the VIIRS daily view of 14 December. Bandipur and Mandya have Landsat and the daily view.
+  - **Every file opens where it should.** Each scene's GeoTIFF bounds, its PNG's world file and its manifest agree with the area's box to 0.0001°, read back through GDAL by rasterio.
+  - **A second live refresh reproduced all seven.** It fetched every window again and found the same picture, markers and caption for each, so it wrote nothing and printed `already held`. That is the regeneration test run on real pixels from a fresh fetch, not only on stored ones.
+  - **It fits the service.** The second refresh ran under the service's 1 GB limit and peaked at about 510 MiB.
+  - **In a browser,** `deploy/tools/imagery_check.py` passed 248 of 248 checks: the gallery, all seven viewers, the three area pages and Live, at 360 and 1280 px, light and dark. That covers no console error, no content-security-policy violation, no axe-core 4.10.3 WCAG 2.2 AA violation, no sideways scroll, and a drawn picture with five downloads in every viewer.
+  - **With every source unreachable,** a refresh in a container with no network tried each of the nine searches four times, exited 1, and left the index unchanged to the byte. The API went on listing all seven, and the gallery said when each was taken and how long ago it was published.
+- **An area with no qualifying pass from a source shows no scene from it.** Sentinel-2 published nothing for Bandipur or Mandya. Every recent pass left more than the 1% of the box that `MAX_NODATA_SHARE` allows without data. Bandipur lies on a swath edge: its clearest pass left 1.8% uncovered. Mandya is 76 km wide and straddles two neighbouring swaths, whose overlap at 12° N is narrower than the box, so every pass left 29% or more uncovered. Two passes are never joined into one scene (D-372). The rule stands, and the runbook says what `no scene` means. Landsat's 185 km swath covers both areas, and an area's page shows each class that has a scene.
+- **The browser check is a tool, not a one-off.** `deploy/tools/imagery_check.py` makes the measurement above regenerable after any deploy, against whatever the API lists. axe runs in a context that sets the policy aside, so that it can be injected, and the policy is checked in a second context that keeps it. axe-core is named by version in the command rather than vendored.
+- **The terms were read again before the fetch.** The Sentinel-2 registry page and the GIBS page say what `ATTRIBUTION.md` records. Planetary Computer's terms and the USGS citation page serve no text without a browser, as on 2026-11-14. Their rows stand from that reading, and the runbook asks for them to be read in a browser on a new host.
+- **Taking an area down is written down.** The api hides its scenes once the summary no longer names it, and the edge cache is purged by prefix, as D-376 promised. The scenes stay in the index, and no command removes one yet. That is owed, and harmless meanwhile, because a hidden scene is served to nobody.
+
+*Rejected: raising `MAX_NODATA_SHARE` to 5%.* It would give Bandipur a scene with a transparent sliver and leave Mandya without one. It would also mean a published picture of an area with a part of the area missing, which the 1% rule was set to prevent.
+
+*Rejected: publishing the clearest pass that covers at least half the box, marked partial.* It is honest, and could follow as a change of its own. But it needs a field in the manifest, the index, the API and the gallery, and a caption template version, all for one source over two areas. The gallery is not wrong without it.
+
+*Rejected: joining neighbouring passes.* They are different days, with different light and cloud, on grids that would need resampling. D-372 refuses this.
+
+---
+
 ## Open
 
 All four questions carried from `MSP-SPEC.md` §9 are now resolved.
@@ -8063,6 +8091,7 @@ All four questions carried from `MSP-SPEC.md` §9 are now resolved.
 | D-376 scenes listed only while their area is, each file served while it matches | `platform/src/meridian/api/public/{imagery,areas,envelope,surface}.py`; `platform/src/meridian/api/public/models/imagery.py`; `platform/src/meridian/api/{imagery_files,rate_limits,app}.py`; `platform/src/meridian/config.py`; `deploy/{docker-compose.yml,.env.example}`; `deploy/front/nginx.conf`; `deploy/tools/front_warm.py`; `docs/THREAT-MODEL.md`; `tests/unit/{test_imagery_endpoint_models,test_public_privacy,test_front_config,test_front_warm}.py`; `tests/msp_conformance/{test_public_imagery_endpoint,test_rate_limits}.py` |
 | D-377 the Imagery page: Meridian's own pictures apart, every marker from the manifest | `dashboard/src/{imagery,Imagery,SceneMap,graticule,route,Nav,App}.ts(x)`; `dashboard/src/app.css`; `deploy/front/snapshot-routes.txt`; `dashboard/src/{imagery,route,views,snapshotRoutes}.test.ts(x)`; `dashboard/src/fixtures-imagery.test-data.ts` |
 | D-378 a scene says whether it is simulated; the demo's scene; imagery on areas, changes and the site | `ingest/src/meridian_ingest/imagery/{demo,sources,caption,build,publish,model_checks,model_manifest,model_index,model}.py`; `ingest/src/meridian_ingest/{cli_imagery,cli_imagery_run}.py`; `platform/src/meridian/api/public/{imagery,models/imagery}.py`; `dashboard/src/{imagery,Imagery,Areas,Changes}.ts(x)`; `deploy/{docker-compose.demo.yml,front/snapshot-routes.txt}`; `deploy/tools/{demo_imagery,demo_rehearsal,front_warm}.py`; `pyproject.toml`; `site/{areas,data}/index.html`; `site/tools/content_checks.py`; `docs/{THREAT-MODEL,OPERATIONS}.md` |
+| D-379 the three areas first; Stage 38's gate run live and in a browser; no scene where a swath does not cover | `docs/OPERATIONS.md`; `deploy/tools/imagery_check.py`; `pyproject.toml`; `docs/SOFTWARE-IMPLEMENTATION-ROADMAP.md` |
 
 **On the joint review.** `MSP-SPEC.md` required a joint review by all three team members before Phase 1 implementation began. That review did not take place as a meeting. D-012 through D-022 were written instead: every gap the review would have been convened to find is recorded above with its reasoning and its rejected alternative, and the specification is frozen at 0.1 by that written record.
 
