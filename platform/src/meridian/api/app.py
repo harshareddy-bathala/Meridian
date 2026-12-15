@@ -24,6 +24,7 @@ from meridian.api.errors import install_error_handlers, no_such_endpoint_respons
 from meridian.api.msp import router as msp_router
 from meridian.api.owner.errors import install_owner_errors
 from meridian.api.owner.maintenance import router as owner_maintenance_router
+from meridian.api.owner.reports import router as owner_reports_router
 from meridian.api.owner.sessions import router as owner_router
 from meridian.api.owner.station import router as owner_station_router
 from meridian.api.public.surface import router as public_router
@@ -133,6 +134,7 @@ def create_app() -> FastAPI:
     app.include_router(owner_router)
     app.include_router(owner_station_router)
     app.include_router(owner_maintenance_router)
+    app.include_router(owner_reports_router)
 
     @app.get("/healthz")
     def healthz() -> JSONResponse:

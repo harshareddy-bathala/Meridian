@@ -10,6 +10,7 @@ __all__ = [
     "DeclareWindow",
     "OwnerAssignment",
     "OwnerHeartbeat",
+    "OwnerReport",
     "OwnerStation",
     "OwnerWindow",
     "SessionAnswer",
@@ -96,3 +97,16 @@ class OwnerWindow(BaseModel):
     ends_at: datetime
     declared_at: datetime
     withdrawn_at: datetime | None
+
+
+class OwnerReport(BaseModel):
+    """One report written for the station, in the words it was sent with."""
+
+    id: int
+    kind: str
+    queued_at: datetime
+    state: str
+    simulated: bool
+    subject: str | None
+    body: str | None
+    """``None`` when what it was written from is no longer stored."""
