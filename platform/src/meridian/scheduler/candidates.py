@@ -65,11 +65,6 @@ __all__ = [
 ]
 
 
-MAX_PASS = timedelta(hours=1)
-"""Longer than any pass: a pass acquired before the horizon ends may set after it,
-so windows are read that far past the end."""
-
-
 @dataclass(frozen=True, slots=True)
 class ScheduleRequest:
     """One scheduling run: over what, when, and under which configuration."""
@@ -173,13 +168,6 @@ def _first_receivable_transmitter(
     return None
 
 
-def _timing_uncertainty_s(
-    orbit: OrbitService, stored: StoredPass, element_set: ElementSet
-) -> float:
-    """The platform's 1σ confidence in this pass's boundaries, at its rise."""
-    return orbit.timing_uncertainty(element_set, stored.aos).sigma_s
-
-
 def element_set_for(conn: Connection, element_set_id: int) -> ElementSet:
     """The archived set a stored pass was computed from.
 
@@ -230,25 +218,22 @@ def load_catalogue(conn: Connection) -> Catalogue:
     )
 
 
-def _candidate_from(
-    stored: StoredPass, priority: float, timing_uncertainty_s: float
-) -> Candidate:
-    """One stored pass as the scheduler sees it.
-
-    ``simulated`` is carried from the pass, which carried it from the station
-    (D-013), so the assignment written at the end inherits it rather than
-    defaulting to false.
-    """
-    return Candidate(
+def _timed_pass(
+    conn: Connection, orbit: OrbitService, stored: StoredPass, catalogue: Catalogue
+) -> tuple[StoredPass, ElementSet, Candidate]:
+    """Pair each pass with its archived elements and full recording margin."""
+    element_set = element_set_for(conn, stored.element_set_id)
+    candidate = Candidate(
         pass_id=stored.id,
         station_id=stored.station_id,
         aos=stored.aos,
         los=stored.los,
-        margin_s=timing_uncertainty_s,
+        margin_s=orbit.timing_uncertainty(element_set, stored.aos).sigma_s,
         max_elevation_deg=stored.max_elevation_deg,
-        priority=priority,
+        priority=catalogue.priorities.get(stored.satellite_id, NEUTRAL_PRIORITY),
         simulated=stored.simulated,
     )
+    return stored, element_set, candidate
 
 
 def _facts_from(
@@ -332,14 +317,22 @@ def work_for_station(
     unusable: list[int] = []
     masked: list[int] = []
     maintained: list[int] = []
+    # D-385 revokes the whole recording. Use its exact bounds here too,
+    # including margins outside the horizon used to look up acquisitions.
+    pending = [
+        _timed_pass(conn, orbit, stored, catalogue)
+        for stored in stored_passes
+        if stored.id not in closed
+    ]
+    bounds = [window(candidate) for _, _, candidate in pending]
     windows = find_standing_windows(
-        conn, station.station_id, request.start, request.end + MAX_PASS
+        conn,
+        station.station_id,
+        min((start for start, _ in bounds), default=request.start),
+        max((end for _, end in bounds), default=request.end),
     )
-
-    for stored in stored_passes:
-        if stored.id in closed:
-            continue
-        if overlaps(windows, stored.aos, stored.los):
+    for stored, element_set, candidate in pending:
+        if overlaps(windows, *window(candidate)):
             maintained.append(stored.id)
             continue
         transmitter = _first_receivable_transmitter(
@@ -350,7 +343,6 @@ def work_for_station(
             unusable.append(stored.id)
             continue
 
-        element_set = element_set_for(conn, stored.element_set_id)
         if not clears_declared_horizon(
             orbit,
             element_set=element_set,
@@ -361,15 +353,10 @@ def work_for_station(
         ):
             masked.append(stored.id)
             continue
-        margin_s = _timing_uncertainty_s(orbit, stored, element_set)
-        candidates.append(
-            _candidate_from(
-                stored,
-                catalogue.priorities.get(stored.satellite_id, NEUTRAL_PRIORITY),
-                margin_s,
-            )
+        candidates.append(candidate)
+        facts_by_pass_id[stored.id] = _facts_from(
+            stored, transmitter, candidate.margin_s
         )
-        facts_by_pass_id[stored.id] = _facts_from(stored, transmitter, margin_s)
 
     return StationWork(
         candidates=candidates,
