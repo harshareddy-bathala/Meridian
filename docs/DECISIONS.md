@@ -7023,6 +7023,8 @@ It is a development dependency, and it is not in the served bundle. The patterns
 
 *Rejected: dismissing the alert as tolerable.* It was the fallback if the tools had broken under 11. They did not.
 
+**Amended 2026-12-11.** Advisories published since reach minimatch 11.0.0 to 11.0.7 (quadratic compile time, `escape()` mismatches, an unbounded pattern cache), so the override's floor is now `^11.0.8`. Others reach cross-spawn below 7.1.1 (command and argument injection on Windows), which `eslint` takes at `^7.0.6`; the lockfile now resolves 7.1.2 with no override. Both are development dependencies and neither is in the served bundle. The scheduled Security run of 2026-12-07 failed on them in `dashboard-dependencies`.
+
 ---
 
 ## D-352 — Ingest runs in an image and a container of its own, added by an override file the platform never needs
@@ -7348,6 +7350,22 @@ The roadmap's last page is for someone who owns no station and is deciding wheth
 *Rejected: copying the model directory into `/published` and verifying its manifest in the API.* It needs `meridian.datasets` in the API, which D-143 forbids, for a check the command already made on the datasets machine.
 
 *Rejected: the browser's geolocation.* A precise position the page would then have to round, from a permission prompt, for a place a reader can type in two numbers.
+
+---
+
+## D-380 — HiGHS's start-up banner goes to standard error, not standard output
+
+**2026-12-15 · proposed** · *`meridian/scheduler/programme.py` (`_highs`), and its test; the Python dependency group of #133. Stage 38 reserved D-371–D-379, so this takes the first number after them. Applies D-166 and D-167.*
+
+From highspy 1.16.0, constructing `highspy.Highs()` writes two lines (`Running HiGHS 1.16.0 …` and a third-party notice) to file descriptor 1. It happens in the C++ constructor, before any option can be set, so `output_flag = False` (D-167's settings) does not stop it, and no environment variable does either. Every command that prints its result on standard output and solves on the way inherits the banner ahead of the result. Three reproducibility tests caught it: `meridian report build` and `meridian schedule replay` printed the banner where the run's name was expected.
+
+**Decision.** `_highs()`, already the one place a solver is made, points file descriptor 1 at standard error for the length of the constructor call and puts it back afterwards. Python's own buffer is flushed first, so what was printed before stays in order on standard output. The banner still appears, on standard error, beside the logs. A test holds that solving prints nothing on standard output and keeps what was printed around it. **The redirect is serialised** by a module-level lock held across the flush, the `dup`, the redirect, the constructor and the restore. File descriptor 1 belongs to the process, so two solvers built at once would otherwise each save the other's redirect, and the last to restore would leave standard output pointed at standard error. A second test builds two overlapping solvers and checks that a final write still reaches standard output.
+
+*Rejected: holding highspy below 1.16.* It leaves the banner for whoever lifts the pin, and Dependabot would offer the same update every week.
+
+*Rejected: sending the banner to `/dev/null`.* A write from another thread in that instant would be lost rather than moved, and the banner names the solver build, which is worth having in a log.
+
+*Rejected: one solver instance per process.* The banner would still print once, before the first result.
 
 ---
 
@@ -7798,6 +7816,7 @@ All four questions carried from `MSP-SPEC.md` §9 are now resolved.
 | D-368 the success criteria, published from a sealed run | `platform/src/meridian/reports/criteria.py`; `platform/src/meridian/cli_report.py`; `platform/src/meridian/api/public/{reports,models/criteria}.py`; `platform/src/meridian/config.py`; `deploy/{docker-compose.yml,.env.example}`; `dashboard/src/{Criteria,criteria,Reports}.ts(x)`; `dashboard/src/app.css`; `deploy/front/snapshot-routes.txt`; `docs/{THREAT-MODEL,OPERATIONS}.md`; `tests/unit/{test_report_criteria,test_public_privacy}.py`; `tests/integration/test_public_reports_endpoint.py` |
 | D-369 the data page and the public cut of an evidence package | `platform/src/meridian/public_precision.py`; `platform/src/meridian/datasets/{evidence_config,evidence_public,evidence_dataset,evidence_datasheet,evidence_index}.py`; `platform/src/meridian/cli_dataset.py`; `platform/src/meridian/api/public/{datasets,models/datasets,window_privacy,surface}.py`; `platform/src/meridian/config.py`; `deploy/{docker-compose.yml,.env.example,Dockerfile}`; `.dockerignore`; `deploy/front/{nginx.conf,snapshot-routes.txt}`; `deploy/tools/front_warm.py`; `dashboard/src/{Data,datasets,apiReference,credits,InlineParts,ReleaseNotes,releaseNotes,route,Nav,App}.ts(x)`; `dashboard/src/app.css`; `analysis/configs/dataset.toml.example`; `docs/{THREAT-MODEL,OPERATIONS}.md`; `tests/unit/{test_evidence_publish,test_evidence_config,test_public_privacy,test_front_warm,test_front_config}.py`; `tests/integration/test_public_datasets_endpoint.py` |
 | D-370 the station planner, and the batched coarse scan | `platform/src/meridian/api/public/{plan,plan_search,plan_model,models/plan,models/plan_model,surface}.py`; `platform/src/meridian/orbit/{pass_search,skyfield_service,range_rate}.py`; `platform/src/meridian/prediction/planner_file.py`; `platform/src/meridian/cli_model.py`; `platform/src/meridian/config.py`; `platform/src/meridian/api/rate_limits.py`; `platform/src/meridian/log_redaction.py`; `deploy/front/nginx.conf`; `deploy/{docker-compose.yml,.env.example}`; `dashboard/src/{Plan,plan,route,Nav,App,WaysIn}.ts(x)`; `dashboard/src/app.css`; `docs/{THREAT-MODEL,OPERATIONS}.md`; `tests/unit/{test_station_plan,test_pass_search,test_pass_windows_reference,test_public_privacy,test_front_config,test_log_redaction}.py`; `tests/integration/test_public_plan_endpoint.py`; `dashboard/src/plan.test.ts` |
+| D-380 HiGHS's banner to standard error | `platform/src/meridian/scheduler/programme.py`; `tests/unit/test_scheduler_optimiser.py`; `uv.lock` |
 
 **On the joint review.** `MSP-SPEC.md` required a joint review by all three team members before Phase 1 implementation began. That review did not take place as a meeting. D-012 through D-022 were written instead: every gap the review would have been convened to find is recorded above with its reasoning and its rejected alternative, and the specification is frozen at 0.1 by that written record.
 
