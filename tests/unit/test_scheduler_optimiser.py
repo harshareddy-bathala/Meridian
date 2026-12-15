@@ -119,6 +119,22 @@ def test_the_run_says_what_solved_it() -> None:
     assert result.run.detail is None
 
 
+def test_solving_writes_nothing_on_standard_output(
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    """HiGHS 1.16 announces itself on fd 1 when constructed (D-380).
+
+    A command that prints its result there, such as a report build, would
+    otherwise print the banner first. What was printed before is kept, in order.
+    """
+    print("before")
+    optimise([scored(a_pass(1, at_minute=0), 10.0)], rules=FIXED, settings=QUICK)
+    print("after")
+
+    out, _ = capfd.readouterr()
+    assert out == "before\nafter\n"
+
+
 def test_no_candidates_is_an_empty_optimal_schedule() -> None:
     result = optimise([], rules=FIXED, settings=QUICK)
 
