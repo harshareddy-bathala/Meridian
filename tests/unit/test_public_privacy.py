@@ -222,6 +222,7 @@ REVIEWED = {
         "verdict",
     },
     "SceneReception": {
+        "assignment_id",
         "observation_id",
         "placement",
         "revision",

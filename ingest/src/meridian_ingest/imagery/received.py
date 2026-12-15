@@ -22,7 +22,7 @@ Reference: docs/DECISIONS.md D-373, D-394, D-406.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 import numpy as np
@@ -45,6 +45,7 @@ from meridian_ingest.imagery.model import (
     Placement,
     Reception,
 )
+from meridian_ingest.imagery.model_checks import RECEIVED_INPUTS
 from meridian_ingest.imagery.model_reception import PlacementVerdict
 from meridian_ingest.imagery.render import RenderedScene, render_composed
 from meridian_ingest.imagery.scene import Scene
@@ -68,7 +69,7 @@ __all__ = [
 MIN_COVERED = 0.5
 """The share of an area's box a pass must cover for the area to get a scene."""
 
-PASS_INPUTS = frozenset({"product", "element_set", "observation", "coastline"})
+PASS_INPUTS = RECEIVED_INPUTS
 """What a pass's inputs must name, each by digest, for its scenes to be rebuilt
 from them and a snapshot alone (rule 8, D-406)."""
 
@@ -99,16 +100,19 @@ class ReceivedPass:
     reception: Reception
     inputs: tuple[Input, ...]
     """The product, element set, observation and coastline map, by digest."""
-    simulated: bool = False
+    simulated: bool
+    """The observation's own flag, stated by the caller: never assumed false."""
 
     def __post_init__(self) -> None:
         """Refuse a pass no scene may be made from."""
-        if self.simulated:
-            raise ValueError("a simulated reception is not published (D-406)")
+        if self.simulated is not False:
+            raise ValueError("only a measured reception is published (D-406)")
         if not self.channel.shape == self.lat_deg.shape == self.lon_deg.shape:
             raise ValueError("channel, lat_deg and lon_deg must share one shape")
         if self.acquired_at.utcoffset() is None:
             raise ValueError("acquired_at must carry a time zone")
+        # Captions, credit years and manifests all say UTC: make it so here.
+        object.__setattr__(self, "acquired_at", self.acquired_at.astimezone(UTC))
         missing = PASS_INPUTS - {one.kind for one in self.inputs}
         if missing:
             raise ValueError(f"a pass names its {sorted(missing)} among its inputs")
@@ -121,6 +125,8 @@ def placement_of(
     decoder_p95_km: float | None = None,
 ) -> Placement:
     """The placement a pass's scenes state, from its coastline check."""
+    if element_set_epoch.utcoffset() is None:
+        raise ValueError("element_set_epoch must carry a time zone")
     verdict: PlacementVerdict = (
         "consistent" if check.verdict == "consistent" else "unverified"
     )
@@ -134,7 +140,7 @@ def placement_of(
         strips_covered=check.bins_covered,
         decoder_p95_km=decoder_p95_km,
         line_times="decoder",
-        element_set_epoch=element_set_epoch,
+        element_set_epoch=element_set_epoch.astimezone(UTC),
     )
 
 

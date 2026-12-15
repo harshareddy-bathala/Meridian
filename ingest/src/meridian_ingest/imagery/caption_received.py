@@ -21,7 +21,7 @@ Reference: docs/DECISIONS.md D-303, D-394, D-406.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 
 from meridian_ingest.imagery.caption import CaptionFacts, marked
 from meridian_ingest.imagery.model import Bounds, Placement, ReceptionVerdict
@@ -76,7 +76,7 @@ def received_caption(facts: ReceivedCaptionFacts) -> str:
 
 
 def _what(facts: ReceivedCaptionFacts) -> str:
-    at = facts.acquired_at
+    at = facts.acquired_at.astimezone(UTC)
     return (
         f"Image of {facts.area_label} received by Meridian station "
         f"{facts.station_id} from {facts.platform}'s {facts.instrument}, "
@@ -85,7 +85,7 @@ def _what(facts: ReceivedCaptionFacts) -> str:
 
 
 def _placement(placement: Placement) -> str:
-    epoch = placement.element_set_epoch
+    epoch = placement.element_set_epoch.astimezone(UTC)
     if placement.verdict == "unverified":
         return (
             f"Placement unverified: {placement.reason}. Read its graticule and "

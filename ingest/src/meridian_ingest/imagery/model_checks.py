@@ -48,6 +48,10 @@ of Meridian's own stations received, placed from the orbit it was flown on. A
 received scene's manifest carries its reception, and only it does (D-406)."""
 
 RECEIVED: SourceClass = "received"
+RECEIVED_SOURCE_ID = "meridian_received"
+RECEIVED_INPUTS = frozenset({"product", "element_set", "observation", "coastline"})
+"""What every received scene is pinned to: the decoded product, the orbit it was
+placed with, the observation record and the coastline map it was checked on."""
 
 
 def manifest_schema(source_class: str) -> str:

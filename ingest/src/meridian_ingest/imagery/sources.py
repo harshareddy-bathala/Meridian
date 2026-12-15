@@ -33,6 +33,7 @@ from typing import Literal
 
 from meridian_ingest.adapters.protocol import SourceDescriptor
 from meridian_ingest.adapters.public.gibs import GIBS
+from meridian_ingest.imagery import model_checks as check
 from meridian_ingest.imagery.model import SourceClass
 
 __all__ = [
@@ -294,7 +295,7 @@ every day should come from a satellite in its operational life. Part 9's live
 fetch confirms the layer is served at this level."""
 
 RECEIVED_SOURCE = ReceivedSource(
-    source_id="meridian_received",
+    source_id=check.RECEIVED_SOURCE_ID,
     source_class="received",
     instrument="MSU-MR",
     rendering=(

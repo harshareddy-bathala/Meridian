@@ -58,6 +58,8 @@ __all__ = [
 MANIFEST_SCHEMA = "imagery-manifest-1"
 RECEIVED_MANIFEST_SCHEMA = "imagery-manifest-2"
 """A received scene's manifest: version 1 and its reception (D-406)."""
+RECEIVED_SOURCE_ID = "meridian_received"
+RECEIVED_INPUTS = frozenset({"product", "element_set", "observation", "coastline"})
 REQUIRED_FILES = ("scene.tif", "scene.png", "scene.pgw", "display.png")
 """The four files every scene publishes beside its tiles."""
 
@@ -196,12 +198,23 @@ class ScenePlacement(_Strict):
     line_times: Literal["decoder"]
     element_set_epoch: datetime
 
+    @model_validator(mode="after")
+    def _measured(self) -> Self:
+        if (self.median_km is None) != (self.p95_km is None):
+            raise ValueError("median_km and p95_km are both measured or both null")
+        if self.verdict == "consistent" and (self.p95_km is None or self.matched < 1):
+            raise ValueError("a consistent placement states what it measured")
+        return self
+
 
 class SceneReception(_Strict):
     """The reception a received scene came from (D-406)."""
 
     station_id: str = Field(min_length=1, max_length=60)
-    observation_id: int = Field(ge=1)
+    assignment_id: str = Field(min_length=1, max_length=200)
+    """The pass the station was given, the same for every revision of it."""
+    observation_id: str = Field(pattern=r"^ob_[0-9a-f]{12}$")
+    """This revision's public id, as ``/api/v1/observations`` lists it (D-027)."""
     revision: int = Field(ge=1)
     verdict: ReceptionVerdict | None
     placement: ScenePlacement
@@ -267,11 +280,7 @@ class SceneManifest(_Strict):
 
     @model_validator(mode="after")
     def _whole(self) -> Self:
-        received = self.source_class == "received"
-        if received != (self.reception is not None):
-            raise ValueError("a received scene, and only one, states its reception")
-        if received != (self.schema_ == RECEIVED_MANIFEST_SCHEMA):
-            raise ValueError("a received scene, and only one, is imagery-manifest-2")
+        self._class()
         if hashlib.sha256(self.caption.encode()).hexdigest() != self.caption_sha256:
             raise ValueError("the caption does not hash to the digest it states")
         if self.zoom_min > self.zoom_max:
@@ -283,6 +292,30 @@ class SceneManifest(_Strict):
         if missing or not any(path.startswith("tiles/") for path in paths):
             raise ValueError(f"a scene publishes {missing} and a tile as well")
         return self
+
+    def _class(self) -> None:
+        """The class decides the schema and whether a reception is stated."""
+        received = self.source_class == "received"
+        if received != (self.reception is not None):
+            raise ValueError("a received scene, and only one, states its reception")
+        if not received and "reception" in self.model_fields_set:
+            raise ValueError("only a received scene's manifest has a reception field")
+        if received != (self.schema_ == RECEIVED_MANIFEST_SCHEMA):
+            raise ValueError("a received scene, and only one, is imagery-manifest-2")
+        if received:
+            self._received()
+
+    def _received(self) -> None:
+        """Measured, ours, cloudless by statement, and pinned to its reception."""
+        if self.simulated:
+            raise ValueError("a received scene is a measured reception (rule 5)")
+        if self.source_id != RECEIVED_SOURCE_ID:
+            raise ValueError(f"a received scene's source is {RECEIVED_SOURCE_ID}")
+        if self.cloud_fraction is not None:
+            raise ValueError("a received scene has no cloud fraction")
+        missing = RECEIVED_INPUTS - {one.kind for one in self.inputs}
+        if missing:
+            raise ValueError(f"a received scene is pinned to {sorted(missing)} too")
 
     def file(self, path: str) -> SceneFile | None:
         """The listed file at ``path``, or ``None``."""

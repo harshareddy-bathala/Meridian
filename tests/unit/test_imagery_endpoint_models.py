@@ -134,7 +134,8 @@ def a_placement(**changes: object) -> Placement:
 def a_reception(**changes: object) -> Reception:
     fields: dict[str, object] = {
         "station_id": "station-001",
-        "observation_id": 812,
+        "assignment_id": "as_812",
+        "observation_id": "ob_1f5f7471983d",
         "revision": 1,
         "verdict": ReceptionVerdict(0.91, "full", "verdict-1"),
         "placement": a_placement(),
@@ -234,3 +235,30 @@ def test_the_api_refuses_a_received_scene_in_the_archive_schema() -> None:
 
 def test_both_sides_name_the_received_schema_alike() -> None:
     assert api.RECEIVED_MANIFEST_SCHEMA == model_checks.RECEIVED_MANIFEST_SCHEMA
+
+
+def test_the_api_reads_reception_by_the_store_s_own_ids_and_refuses_numbers() -> None:
+    """Observation ids are text, derived per revision; the pass is the assignment."""
+    body = canonical_bytes(a_received_manifest().to_json()).decode()
+    read = api.SceneManifest.model_validate_json(body)
+
+    assert read.reception is not None
+    assert read.reception.observation_id == "ob_1f5f7471983d"
+    assert read.reception.assignment_id == "as_812"
+    numbered = body.replace('"ob_1f5f7471983d"', "812")
+    with pytest.raises(ValueError, match="observation_id"):
+        api.SceneManifest.model_validate_json(numbered)
+
+
+def test_the_api_refuses_what_the_publisher_refuses() -> None:
+    """A stated null reception on an archive scene; a consistent claim on nothing."""
+    archive = a_manifest().to_json() | {"reception": None}
+    with pytest.raises(ValueError, match="only a received scene's manifest"):
+        api.SceneManifest.model_validate_json(canonical_bytes(archive))
+    with pytest.raises(MalformedImageryError, match="states what it measured"):
+        a_placement(matched=0)
+    unmatched = a_received_manifest().to_json()
+    placement = unmatched["reception"]["placement"]  # type: ignore[index]
+    placement |= {"matched": 0, "median_km": None, "p95_km": None}
+    with pytest.raises(ValueError, match="states what it measured"):
+        api.SceneManifest.model_validate_json(canonical_bytes(unmatched))

@@ -125,8 +125,8 @@ class ImageryManifest:
     def _check_identity(self) -> None:
         check.boolean(self.simulated, "simulated")
         received = self.source_class == check.RECEIVED
-        if received and not isinstance(self.reception, Reception):
-            raise check.fail("a received scene states the reception it came from")
+        if received:
+            self._check_received()
         if not received and self.reception is not None:
             raise check.fail("only a received scene carries a reception")
         schema = check.manifest_schema(self.source_class)
@@ -144,6 +144,20 @@ class ImageryManifest:
         check.text(self.platform, "platform", maximum=60)
         check.text(self.instrument, "instrument", maximum=60)
         check.instant(self.acquired_at, "acquired_at")
+
+    def _check_received(self) -> None:
+        """A received scene is measured, ours, and pinned to its reception."""
+        if not isinstance(self.reception, Reception):
+            raise check.fail("a received scene states the reception it came from")
+        if self.simulated is not False:
+            raise check.fail("a received scene is a measured reception (rule 5)")
+        if self.source_id != check.RECEIVED_SOURCE_ID:
+            raise check.fail(f"a received scene's source is {check.RECEIVED_SOURCE_ID}")
+        if self.cloud_fraction is not None:
+            raise check.fail("a received scene has no cloud fraction")
+        missing = check.RECEIVED_INPUTS - {one.kind for one in self.inputs}
+        if missing:
+            raise check.fail(f"a received scene is pinned to {sorted(missing)} too")
 
     def _check_geometry(self) -> None:
         if not isinstance(self.bounds, Bounds):

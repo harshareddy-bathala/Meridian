@@ -13,7 +13,7 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import json
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -24,18 +24,12 @@ from meridian.orbit.scan_geometry import scan_ground_points
 from meridian.orbit.types import ElementSet
 from meridian_ingest import cli_imagery_run
 from meridian_ingest.imagery.areas import read_published_areas
-from meridian_ingest.imagery.caption import CaptionFacts
-from meridian_ingest.imagery.caption_received import (
-    RECEIVED_TEMPLATE_SHA256,
-    ReceivedCaptionFacts,
-    received_caption,
-)
 from meridian_ingest.imagery.coastline import check_coastline
 from meridian_ingest.imagery.model import (
     Bounds,
     ImageryManifest,
     Input,
-    Placement,
+    MalformedImageryError,
     Reception,
     ReceptionVerdict,
 )
@@ -107,13 +101,18 @@ IMAGE = np.clip(
 INSIDE = Bounds(LON_C - 0.6, LAT_C - 0.3, LON_C + 0.6, LAT_C + 0.3)
 
 
+OB_1, OB_2 = "ob_1f5f7471983d", "ob_4cd61f01748f"
+"""Two revisions' public ids, as migration 0005 derives them (D-027)."""
+
+
 def a_pass(late_s: float = 0.0, **changes: object) -> ReceivedPass:
     """The fixture pass, placed with line times ``late_s`` late."""
     lat, lon = _positions(late_s)
     check = check_coastline(IMAGE, lat, lon, LAND)
     reception = Reception(
         station_id="station-001",
-        observation_id=812,
+        assignment_id="as_812",
+        observation_id=OB_1,
         revision=1,
         verdict=ReceptionVerdict(0.91, "full", "verdict-1"),
         placement=placement_of(check, METEOR_LIKE.epoch),
@@ -126,6 +125,7 @@ def a_pass(late_s: float = 0.0, **changes: object) -> ReceivedPass:
         "platform": "Meteor-M N2-4",
         "channel_name": "channel 2 (0.7–1.1 µm)",
         "reception": reception,
+        "simulated": False,
         "inputs": tuple(
             Input(kind, f"ref/{kind}", DIGEST)
             for kind in ("product", "element_set", "observation", "coastline")
@@ -233,63 +233,11 @@ def test_an_area_the_pass_barely_covers_gets_no_scene_and_nothing_is_written(
 
 
 def test_a_pass_that_is_simulated_or_unpinned_is_refused() -> None:
-    with pytest.raises(ValueError, match="simulated reception is not published"):
-        a_pass(simulated=True)
+    for flag in (True, None, 0):
+        with pytest.raises(ValueError, match="only a measured reception"):
+            a_pass(simulated=flag)
     with pytest.raises(ValueError, match="'coastline'"):
         a_pass(inputs=(Input("product", "ref/product", DIGEST),) * 1)
-
-
-REFERENCE_FACTS = ReceivedCaptionFacts(
-    area_label="Chennai coast",
-    station_id="station-001",
-    platform="Meteor-M N2-4",
-    instrument="MSU-MR",
-    channel="channel 2 (0.7–1.1 µm)",
-    acquired_at=datetime(2027, 1, 12, 4, 31, tzinfo=UTC),
-    bounds=Bounds(80.1, 12.9, 80.4, 13.2),
-    resolution_m=1050.0,
-    placement=Placement(
-        verdict="consistent",
-        reason="95% of coast offsets within 1.6 km of the map",
-        matched=58,
-        unmatched=11,
-        median_km=0.7,
-        p95_km=1.6,
-        strips_covered=5,
-        decoder_p95_km=None,
-        line_times="decoder",
-        element_set_epoch=datetime(2027, 1, 11, 18, 0, tzinfo=UTC),
-    ),
-    verdict=ReceptionVerdict(0.87, "full", "verdict-1"),
-    markers=CaptionFacts(
-        area_label="Chennai coast",
-        source_class="received",
-        platform="Meteor-M N2-4",
-        instrument="MSU-MR",
-        acquired_at=datetime(2027, 1, 12, 4, 31, tzinfo=UTC),
-        bounds=Bounds(80.1, 12.9, 80.4, 13.2),
-        resolution_m=1050.0,
-        cloud_fraction=None,
-        cloud_method="none",
-        credit="Received by Meridian from Meteor-M's open LRPT broadcast (2027)",
-        changes=0,
-        fire_days=(date(2027, 1, 11), date(2027, 1, 12)),
-        fire_days_held=(),
-        fires_detected=0,
-        fires_shown=0,
-        gazetteer="GeoNames",
-        places_named_by=None,
-        places=0,
-    ),
-    credit="Received by Meridian from Meteor-M's open LRPT broadcast (2027)",
-)
-
-
-def test_the_received_caption_template_is_pinned() -> None:
-    """A changed sentence is a new template version, never an edit (D-303)."""
-    written = received_caption(REFERENCE_FACTS)
-
-    assert hashlib.sha256(written.encode()).hexdigest() == RECEIVED_TEMPLATE_SHA256
 
 
 NOW = datetime(2026, 9, 21, 6, 0, tzinfo=UTC)
@@ -325,7 +273,10 @@ def test_a_revised_verdict_replaces_the_picture_even_when_the_caption_is_the_sam
     """The method is not in the caption; the reception still differs (Codex, S-7)."""
     first = publish(tmp_path, PASS)
     revised = with_reception(
-        PASS, revision=2, verdict=ReceptionVerdict(0.91, "full", "verdict-2")
+        PASS,
+        revision=2,
+        observation_id=OB_2,
+        verdict=ReceptionVerdict(0.91, "full", "verdict-2"),
     )
     second = publish(tmp_path, revised)
 
@@ -339,11 +290,78 @@ def test_two_stations_passes_in_the_same_second_stay_two_pictures(
 ) -> None:
     first = publish(tmp_path, PASS)
     other = publish(
-        tmp_path, with_reception(PASS, station_id="station-002", observation_id=813)
+        tmp_path,
+        with_reception(
+            PASS, station_id="station-002", assignment_id="as_813", observation_id=OB_2
+        ),
     )
 
     listed = {one.hash for one in read_index(tmp_path / "imagery").scenes}
     assert listed == {first.hash, other.hash}
+
+
+def test_an_older_revision_never_replaces_a_later_one(tmp_path: Path) -> None:
+    """Revisions published out of order leave the later one shown (Codex, S-7)."""
+    later = publish(tmp_path, with_reception(PASS, revision=2, observation_id=OB_2))
+    older = publish(tmp_path, PASS)
+
+    listed = read_index(tmp_path / "imagery").scenes
+    assert not older.written and older.hash == later.hash
+    assert "later revision" in older.said
+    assert [one.hash for one in listed] == [later.hash]
+
+
+def test_a_corrected_verdict_at_the_same_revision_replaces_the_picture(
+    tmp_path: Path,
+) -> None:
+    first = publish(tmp_path, PASS)
+    corrected = publish(
+        tmp_path, with_reception(PASS, verdict=ReceptionVerdict(0.4, "snr", "v-2"))
+    )
+
+    listed = read_index(tmp_path / "imagery").scenes
+    assert corrected.written and [one.hash for one in listed] == [corrected.hash]
+    assert corrected.hash != first.hash
+
+
+def test_a_new_coastline_map_behind_the_same_picture_is_a_new_scene(
+    tmp_path: Path,
+) -> None:
+    """Placement measured against another map is other evidence (rule 8)."""
+    first = publish(tmp_path, PASS)
+    remapped = tuple(
+        Input(one.kind, one.ref, "ef" * 32) if one.kind == "coastline" else one
+        for one in PASS.inputs
+    )
+    second = publish(tmp_path, dataclasses.replace(PASS, inputs=remapped))
+
+    listed = read_index(tmp_path / "imagery").scenes
+    assert second.written and [one.hash for one in listed] == [second.hash]
+    assert second.hash != first.hash
+
+
+@pytest.mark.parametrize(
+    ("change", "said"),
+    [
+        ({"simulated": True}, "measured reception"),
+        ({"source_id": "sentinel2_l2a_earth_search"}, "source is meridian_received"),
+        ({"cloud_fraction": 0.1}, "no cloud fraction"),
+        ({"inputs": (Input("template", "t", "ab" * 32),)}, "pinned to"),
+    ],
+)
+def test_a_received_manifest_is_measured_ours_and_pinned_on_both_sides(
+    tmp_path: Path, change: dict[str, object], said: str
+) -> None:
+    manifest = build(tmp_path, PASS)
+    assert manifest is not None
+    with pytest.raises(MalformedImageryError, match=said):
+        dataclasses.replace(manifest, **change)  # type: ignore[arg-type]
+    body = json.loads(canonical_bytes(manifest.to_json())) | {
+        key: [one.to_json() for one in value] if key == "inputs" else value
+        for key, value in change.items()
+    }
+    with pytest.raises(ValueError, match=said):
+        api.SceneManifest.model_validate_json(json.dumps(body))
 
 
 def test_verify_says_it_has_not_rebuilt_a_received_scene(tmp_path: Path) -> None:

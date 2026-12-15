@@ -143,6 +143,10 @@ def publish_scene(
                 kept = index.scenes
                 said = f"already held as {shown}: the same picture, markers and caption"
                 return Published(shown, False, said, _sweep(root, kept))
+            later = _later_revision(root, index, manifest)
+            if later is not None:
+                said = f"not published: {later} shows a later revision of this pass"
+                return Published(later, False, said, _sweep(root, index.scenes))
             written = _place(root, scratch, name, manifest)
             entry = _entry(root, name, manifest, now, index)
             key = _key(manifest)
@@ -207,18 +211,42 @@ def _locked(root: Path) -> Iterator[None]:
 def _already_shown(
     root: Path, index: ImageryIndex, manifest: ImageryManifest
 ) -> str | None:
-    """A listed scene of the same picture that shows and states exactly the same."""
+    """A listed scene of the same picture that shows and states exactly the same.
+
+    A received scene is the same only when its whole manifest is: a new
+    coastline map or element set behind the same picture is a new scene, since
+    its placement was measured against something else (rule 8).
+    """
     key = _key(manifest)
     for one in index.scenes:
         if _listed_key(root, one) != key:
             continue
         held = read_manifest(root, one.hash)
-        if (held.files, held.caption, held.annotations, held.reception) == (
+        if manifest.reception is not None:
+            if manifest_sha256(held) == manifest_sha256(manifest):
+                return one.hash
+            continue
+        if (held.files, held.caption, held.annotations) == (
             manifest.files,
             manifest.caption,
             manifest.annotations,
-            manifest.reception,
         ):
+            return one.hash
+    return None
+
+
+def _later_revision(
+    root: Path, index: ImageryIndex, manifest: ImageryManifest
+) -> str | None:
+    """A listed scene of the same pass from a later revision, which stays."""
+    if manifest.reception is None:
+        return None
+    key = _key(manifest)
+    for one in index.scenes:
+        if _listed_key(root, one) != key:
+            continue
+        held = read_manifest(root, one.hash).reception
+        if held is not None and held.revision > manifest.reception.revision:
             return one.hash
     return None
 
@@ -231,7 +259,7 @@ def _key(manifest: ImageryManifest) -> tuple[object, ...]:
             manifest.area_id,
             manifest.source_id,
             reception.station_id,
-            reception.observation_id,
+            reception.assignment_id,
         )
     return (manifest.area_id, manifest.source_id, manifest.acquired_at)
 

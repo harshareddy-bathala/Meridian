@@ -524,7 +524,8 @@ def test_an_entry_that_disagrees_with_its_manifest_about_simulation_is_refused(
 
 RECEPTION = {
     "station_id": "station-001",
-    "observation_id": 812,
+    "assignment_id": "as_812",
+    "observation_id": "ob_1f5f7471983d",
     "revision": 1,
     "verdict": {"probability_usable": 0.91, "route": "full", "method": "verdict-1"},
     "placement": {
@@ -552,6 +553,10 @@ def received(published: Published) -> str:
             "instrument": "MSU-MR",
             "cloud_fraction": None,
             "reception": RECEPTION,
+            "inputs": [
+                {"kind": kind, "ref": f"ref/{kind}", "sha256": "e" * 64}
+                for kind in ("product", "element_set", "observation", "coastline")
+            ],
         },
     )
 

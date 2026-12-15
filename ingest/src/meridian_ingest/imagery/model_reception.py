@@ -17,6 +17,7 @@ Reference: docs/DECISIONS.md D-260, D-394, D-406.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
@@ -47,6 +48,8 @@ LINE_TIME_SOURCES: tuple[LineTimeSource, ...] = ("decoder",)
 from the pass window and the line count is not a line time (D-394)."""
 
 _FRACTION_MAX = 1.0
+OBSERVATION_ID = re.compile(r"ob_[0-9a-f]{12}")
+"""The public observation id, derived from the assignment and revision (D-027)."""
 
 
 @dataclass(frozen=True)
@@ -120,7 +123,7 @@ class Placement:
                 raise check.fail(f"{name} must not be negative")
         if (self.p95_km is None) != (self.median_km is None):
             raise check.fail("median_km and p95_km are both measured or both null")
-        if self.verdict == "consistent" and self.p95_km is None:
+        if self.verdict == "consistent" and (self.p95_km is None or self.matched < 1):
             raise check.fail("a consistent placement states what it measured")
         if self.line_times not in LINE_TIME_SOURCES:
             raise _not_one_of(self.line_times, LINE_TIME_SOURCES, "line_times")
@@ -190,7 +193,10 @@ class Reception:
 
     station_id: str
     """The station's public id, as ``/api/v1/observations`` publishes it."""
-    observation_id: int
+    assignment_id: str
+    """The pass the station was given: the same for every revision of it."""
+    observation_id: str
+    """The revision's own public id, ``ob_`` and twelve hex digits (D-027)."""
     revision: int
     verdict: ReceptionVerdict | None
     """Null when the revision has no verdict yet; never a guessed one."""
@@ -199,7 +205,11 @@ class Reception:
     def __post_init__(self) -> None:
         """Refuse a record that breaks one of this module's rules."""
         check.text(self.station_id, "station_id", maximum=60)
-        check.integer(self.observation_id, "observation_id", minimum=1)
+        check.text(self.assignment_id, "assignment_id", maximum=200)
+        if not isinstance(self.observation_id, str) or not OBSERVATION_ID.fullmatch(
+            self.observation_id
+        ):
+            raise check.fail("observation_id must be ob_ and twelve hex digits")
         check.integer(self.revision, "revision", minimum=1)
         if self.verdict is not None and not isinstance(self.verdict, ReceptionVerdict):
             raise check.fail("verdict must be a ReceptionVerdict record or null")
@@ -210,6 +220,7 @@ class Reception:
         """The record as JSON-native values, in the shape it is published."""
         return {
             "station_id": self.station_id,
+            "assignment_id": self.assignment_id,
             "observation_id": self.observation_id,
             "revision": self.revision,
             "verdict": None if self.verdict is None else self.verdict.to_json(),
@@ -219,19 +230,12 @@ class Reception:
     @classmethod
     def from_json(cls, stored: object) -> Reception:
         """Read the record back, refusing a field this version does not know."""
-        fields = check.fields(
-            stored,
-            frozenset(
-                {"station_id", "observation_id", "revision", "verdict", "placement"}
-            ),
-            "reception",
-        )
+        fields = check.fields(stored, _RECEPTION_FIELDS, "reception")
         verdict = fields["verdict"]
         return cls(
             station_id=check.text(fields["station_id"], "station_id"),
-            observation_id=check.integer(
-                fields["observation_id"], "observation_id", minimum=1
-            ),
+            assignment_id=check.text(fields["assignment_id"], "assignment_id"),
+            observation_id=check.text(fields["observation_id"], "observation_id"),
             revision=check.integer(fields["revision"], "revision", minimum=1),
             verdict=None if verdict is None else ReceptionVerdict.from_json(verdict),
             placement=Placement.from_json(fields["placement"]),
@@ -244,7 +248,14 @@ def _optional(fields: Mapping[str, object], name: str) -> float | None:
 
 
 _RECEPTION_FIELDS = frozenset(
-    {"station_id", "observation_id", "revision", "verdict", "placement"}
+    {
+        "station_id",
+        "assignment_id",
+        "observation_id",
+        "revision",
+        "verdict",
+        "placement",
+    }
 )
 
 
