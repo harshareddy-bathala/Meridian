@@ -41,7 +41,7 @@ __all__ = [
     "RetryPolicy",
 ]
 
-MSP_VERSION = "0.3"
+MSP_VERSION = "0.4"
 """The version this client speaks, sent on every request (MSP §7).
 
 Sent rather than omitted even though the platform's rule accepts any minor within
@@ -295,12 +295,45 @@ class MspTransport:
         decoded = response.json()
         return dict(decoded)
 
+    def put_product(self, sha256: str, content: bytes) -> dict[str, object]:
+        """Send one declared product's bytes under MSP §4.5 (0.4).
+
+        Args:
+            sha256: The product's hash, lowercase hex, as it was declared.
+            content: Its bytes, exactly.
+
+        Returns:
+            The acknowledgement, ``{"sha256": ..., "size_bytes": ...}``, whether
+            the platform stored the bytes now or already held them.
+
+        Raises:
+            ProtocolError: ``unknown_product`` and ``hash_mismatch`` are final for
+                this product; ``unauthorized`` means stop (D-024).
+            httpx.HTTPError: The platform could not be reached.
+
+        Note:
+            Retried on the same terms as everything else, which is safe because
+            the product is named by its hash: a resend changes nothing (D-392).
+        """
+        response = self._send(
+            "PUT",
+            f"/msp/v0/products/{sha256}",
+            None,
+            content=content,
+        )
+        return dict(response.json())
+
     def _get(self, path: str) -> httpx.Response:
         """GET ``path``, retrying transport failures and retriable statuses."""
         return self._send("GET", path, None)
 
     def _send(
-        self, method: str, path: str, body: Mapping[str, object] | None
+        self,
+        method: str,
+        path: str,
+        body: Mapping[str, object] | None,
+        *,
+        content: bytes | None = None,
     ) -> httpx.Response:
         """One request, retried under the policy, returning the first success."""
         last_error: Exception | None = None
@@ -309,9 +342,14 @@ class MspTransport:
                 READ_TIMEOUT_S, CONNECT_TIMEOUT_S, last_error
             )
             try:
-                response = self._client.request(
-                    method, path, json=body, timeout=timeout
-                )
+                if content is None:
+                    response = self._client.request(
+                        method, path, json=body, timeout=timeout
+                    )
+                else:
+                    response = self._client.request(
+                        method, path, content=content, headers=_OCTETS, timeout=timeout
+                    )
             except httpx.HTTPError as exc:
                 last_error = exc
             else:
@@ -327,6 +365,9 @@ class MspTransport:
             if attempt < self._retry.attempts:
                 _sleep(min(self._retry.delay_before(attempt), self._limit.remaining()))
         raise last_error if last_error else RuntimeError("unreachable")
+
+
+_OCTETS = {"Content-Type": "application/octet-stream"}
 
 
 def _sleep(seconds: float) -> None:

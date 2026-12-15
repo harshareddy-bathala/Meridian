@@ -50,7 +50,16 @@ something that does not exist. A station configured for one is told so.
 """
 
 TABLES = frozenset(
-    {"station", "receiver", "decoders", "policy", "disk", "retention", "profile"}
+    {
+        "station",
+        "receiver",
+        "decoders",
+        "policy",
+        "disk",
+        "retention",
+        "profile",
+        "products",
+    }
 )
 """Every table a station's file may hold. ``[profile]`` is read only by
 ``meridian-register`` (:mod:`meridian_client.station_profile`, D-390)."""
@@ -74,6 +83,7 @@ class StationPaths:
     outbox: Path
     captures: Path
     products: Path
+    uploads: Path
 
     @classmethod
     def under(cls, state_dir: Path) -> StationPaths:
@@ -86,6 +96,7 @@ class StationPaths:
             outbox=state_dir / "outbox",
             captures=state_dir / "captures",
             products=state_dir / "products",
+            uploads=state_dir / "uploads",
         )
 
 
@@ -115,6 +126,9 @@ class StationConfig:
     keep_recordings: bool
     products_max_bytes: int = DEFAULT_MAX_BYTES
     """How much the product store may hold before it evicts the oldest (D-176)."""
+    upload_products: bool = False
+    """Whether to send each declared product's bytes to the platform (MSP §4.5,
+    D-393). Off unless the file says so: a station's uplink is its owner's."""
 
 
 def load_station_config(path: Path) -> StationConfig:
@@ -161,6 +175,7 @@ def load_station_config(path: Path) -> StationConfig:
         products_max_bytes=_whole(
             retention, "products_max_bytes", default=DEFAULT_MAX_BYTES
         ),
+        upload_products=_flag(_table(stored, "products", {"upload"}), "upload"),
     )
 
 

@@ -127,6 +127,15 @@ class ProductStore:
         """Whether the store has this product now."""
         return _HASH.fullmatch(sha256) is not None and (self._root / sha256).is_file()
 
+    def read(self, sha256: str) -> bytes | None:
+        """The product's bytes, or ``None`` once the store no longer has it."""
+        if _HASH.fullmatch(sha256) is None:
+            return None
+        try:
+            return (self._root / sha256).read_bytes()
+        except FileNotFoundError:
+            return None
+
     def _write(self, source: Path, target: Path) -> None:
         """Copy under a temporary name, sync it, and rename it into place."""
         scratch = self._root / f".{target.name}.partial"

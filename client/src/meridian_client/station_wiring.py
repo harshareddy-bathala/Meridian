@@ -19,6 +19,7 @@ import httpx
 from meridian_client.credentials import StationCredentials
 from meridian_client.held_assignments import AssignmentRecord
 from meridian_client.observation_queue import ObservationQueue
+from meridian_client.product_uploads import UploadQueue, Uploads
 from meridian_client.reception.capture_folder import CaptureFolders
 from meridian_client.reception.null_rotator import NullRotator
 from meridian_client.reception.product_store import ProductStore
@@ -81,10 +82,19 @@ def build_setup(config: StationConfig, clocks: StationClocks) -> ReceptionSetup:
         policy=config.policy,
         disk=config.disk,
         keep_recordings=config.keep_recordings,
-        products=ProductStore(
-            config.paths.products, max_bytes=config.products_max_bytes
-        ),
+        products=_product_store(config),
     )
+
+
+def _product_store(config: StationConfig) -> ProductStore:
+    return ProductStore(config.paths.products, max_bytes=config.products_max_bytes)
+
+
+def build_uploads(config: StationConfig) -> Uploads | None:
+    """Where declared products wait to be sent, if this station sends them (D-393)."""
+    if not config.upload_products:
+        return None
+    return Uploads(UploadQueue(config.paths.uploads), _product_store(config))
 
 
 def build_executor(
@@ -155,4 +165,5 @@ def build_loop(
         AssignmentRecord(config.paths.held_assignments),
         build_executor(config, credentials, clocks),
         ObservationQueue(config.paths.outbox),
+        uploads=build_uploads(config),
     )

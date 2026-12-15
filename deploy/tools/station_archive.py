@@ -6,11 +6,13 @@
 
 A station is authoritative for what it received (D-129), and some of that
 exists nowhere else: a report the platform has not yet acknowledged, and every
-decoded product, of which the platform holds only a hash and a size (D-281).
+decoded product, of which the platform holds only a hash and a size unless the
+station sends it (D-281, D-393).
 The database backup takes none of it. This is the station tier's backup.
 
 **What goes in:** `held.json`; `outbox/`, with `outbox/failed/`; every capture
-folder's manifest, decoder output and logs; and `products/`.
+folder's manifest, decoder output and logs; `products/`; and `uploads/`, the
+products still to send, which goes with them.
 
 **What never goes in:** `credentials.json` and `registration_key`. They are the
 station's identity, and an archive is something that gets copied to other
@@ -54,8 +56,11 @@ CHUNK_BYTES = 1 << 20
 NEVER = frozenset({"credentials.json", "registration_key"})
 """The station's identity. Not in an archive under any option."""
 
-TOP_LEVEL = ("held.json", "outbox", "captures", "products")
+TOP_LEVEL = ("held.json", "outbox", "captures", "products", "uploads")
 """What a state directory holds besides its identity (`StationPaths.under`)."""
+
+_WITH_PRODUCTS = frozenset({"products", "uploads"})
+"""Left out together: a queued upload names a product, and means nothing alone."""
 
 
 class ArchiveError(Exception):
@@ -143,13 +148,17 @@ def select(
         for name in sorted(NEVER)
         if (state / name).exists()
     ]
-    if not products and (state / "products").is_dir():
-        left_out.append("products/ — left out by --no-products")
+    if not products:
+        left_out.extend(
+            f"{top}/ — left out by --no-products"
+            for top in _WITH_PRODUCTS
+            if (state / top).is_dir()
+        )
     kept_recordings = recordings_of(state / "captures")
     chosen = []
     for top in TOP_LEVEL:
         root = state / top
-        if top == "products" and not products:
+        if top in _WITH_PRODUCTS and not products:
             continue
         candidates = [root] if root.is_file() else sorted(root.rglob("*"))
         for path in candidates:
