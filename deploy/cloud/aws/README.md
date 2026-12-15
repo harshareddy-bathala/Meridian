@@ -252,24 +252,21 @@ The stack uses these development secrets: the host is unreachable from outside, 
 
 **Before the run, check the copy can be made.** The upload below needs the offsite bucket and the role's write policy from § 7 **on this account**. If the run's account is not the platform's, make them here first: § 7's first block, from the machine you created the host from. The host itself needs no `offsite.env` and no offsite timer.
 
-**Copy the record off before the end, and check it.** The record is the run's directory, the sealed faults and a raw snapshot covering the run, which `docs/OPERATIONS.md` § The 72-hour acceptance run needs to build the report. The snapshot can only be taken while the database exists. As `meridian` in `/opt/meridian`, once the tool has exited:
+**Copy the record off before the end, and check it.** The record is the run's directory, the sealed faults and a raw snapshot covering the run, which `docs/OPERATIONS.md` § The 72-hour acceptance run needs to build the report. The snapshot can only be taken while the database exists, so the host makes the copy itself. `long-run-copy.sh` waits for the run to exit, or until 50 minutes before the deadline, then exports the snapshot, packs the record with its sha256 and uploads both. Install it with a timer for 330 minutes before the deadline, as the default user, before starting the run:
 
 ```bash
-mkdir -p data/datasets
-docker compose -f deploy/docker-compose.yml run --rm --no-deps --user "$(id -u):$(id -g)" \
-  -v "$PWD/data/datasets:/datasets" -e MERIDIAN_DATASETS_ROOT=/datasets \
-  api meridian snapshot export --since "$(cat runs-since)"
-SNAP=$(ls -dt data/datasets/snapshots/*/ | head -1)
-tar -czf /tmp/long-72h.tgz runs/long-72h data/datasets/faults "$SNAP"
-(cd /tmp && sha256sum long-72h.tgz > long-72h.tgz.sha256)
-IMDS=$(curl -sX PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 60')
-KEY="long-run/$(curl -s -H "X-aws-ec2-metadata-token: $IMDS" http://169.254.169.254/latest/meta-data/instance-id)"
-for f in long-72h.tgz long-72h.tgz.sha256; do
-  docker run --rm --network host -e AWS_REGION -v /tmp:/tmp \
-    amazon/aws-cli:2.38.6@sha256:bdb0dd07c54dfc7fe6526387dcf23eaab269875a20d647ae4de8196ea04d6bd4 \
-    s3 cp "/tmp/$f" "s3://<the bucket>/$KEY/$f"
-done
+sudo install -m 755 /opt/meridian/deploy/cloud/aws/long-run-copy.sh /usr/local/sbin/meridian-long-run-copy
+sudo install -d /etc/meridian
+echo 'MERIDIAN_OFFSITE_BUCKET=<the bucket>' | sudo tee /etc/meridian/long-run-copy.env
+sudo cp /opt/meridian/deploy/cloud/aws/meridian-long-run-copy.service /etc/systemd/system/
+AT=$(date -u -d @$(( $(date -u -d "$(cat /etc/meridian-long-run-deadline)Z" +%s) - 330 * 60 )) '+%F %T')
+printf '[Unit]\nDescription=Copy the 72-hour run'"'"'s record on its last day\n[Timer]\nOnCalendar=%s UTC\nPersistent=true\n[Install]\nWantedBy=timers.target\n' "$AT" \
+  | sudo tee /etc/systemd/system/meridian-long-run-copy.timer
+sudo systemctl daemon-reload && sudo systemctl enable --now meridian-long-run-copy.timer
+systemctl list-timers meridian-long-run-copy.timer --no-pager
 ```
+
+To copy by hand instead, once the run has exited: `sudo env MERIDIAN_OFFSITE_BUCKET=<the bucket> /usr/local/sbin/meridian-long-run-copy`. Its log is `journalctl -u meridian-long-run-copy`.
 
 The key is the instance's id, so no other rehearsal's upload can replace this one. The role may write the bucket and never read it, so check the copy from the machine you created the host from, with your own credentials, **before ending the host**:
 
