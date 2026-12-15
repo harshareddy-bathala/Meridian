@@ -7883,7 +7883,7 @@ D-392 lets a station send a declared product. This is when and how the reference
 
 ## D-394 — A received image is placed from the orbit flown and nominal nadir, and how far that is from the truth is measured, never assumed
 
-**2026-12-15 · proposed** · *`platform/src/meridian/orbit/scan_geometry.py`; `tests/unit/test_scan_geometry.py`; Stage 40. Settled with Codex as S-6 on the board. Applies D-230, D-392 and rule 1.*
+**2026-12-15 · proposed** · *`platform/src/meridian/orbit/scan_geometry.py`; `ingest/src/meridian_ingest/imagery/coastline.py`; `tests/unit/{test_scan_geometry,test_imagery_coastline}.py`; Stage 40. Settled with Codex as S-6 on the board. Applies D-230, D-392 and rule 1.*
 
 Stage 40 places a received LRPT image on the ground: control points from the pass's own element set and the instrument's scan, cross-checked against the decoder's own projection and against coastlines, with a stated error. This entry settles the geometry and the rules around it. Reading the decoder's metadata, the warp and the publishing follow in later parts.
 
@@ -7899,6 +7899,16 @@ Stage 40 places a received LRPT image on the ground: control points from the pas
   - Missing evidence is recorded as missing, never as zero error. Sparse, ambiguous or cloud-covered coastline matches leave the placement unverified.
   - 10 km at the 95th percentile, about ten LRPT pixels, is a provisional warning threshold. A placement beyond it is published as *placement unverified*, not hidden. The tests cover both sides of the threshold and a deliberately shifted fixture.
 - **The tests' authority is Skyfield, not this module.** At nadir the point is Skyfield's sub-satellite point. Off nadir, a site at the point sees the satellite at the scan angle from straight down, recovered from Skyfield's own range by the law of cosines. A flipped scan direction fails the sign test.
+
+- **The coastline check** (`meridian_ingest.imagery.coastline`) compares the coasts an image shows with where its placement puts them.
+  - The predicted side: land polygons rasterised at about half a pixel, 0.005°, by rasterio, already a dependency, then sampled at each pixel's placed position.
+  - The observed side: the near-infrared channel, where water is dark, smoothed 3 by 3 and split at its Otsu threshold. Two clean modes make Otsu's best score a plateau, and the middle of that plateau is taken; the edge of it put every observed coast a pixel early.
+  - Profiles run every eighth row and every eighth column. Each predicted crossing is matched to the single observed edge going the same way, within 30 km.
+  - **Only the component across the coast is a residual.** A coast hides any error along itself, so only crossings where the coast cuts the profile at about 45° or steeper are used. Each offset is multiplied by the profile's share of the coast's normal. It is never called a two-dimensional error.
+  - **Ambiguity is unmatched, not measured.** No edge, two candidate edges (cloud over the sea looks like land), or another predicted crossing too close to tell apart are all counted as unmatched.
+  - **The verdict.** `consistent` needs at least 20 matches, in at least three of the swath's five strips, and a 95th percentile within 10 km. Anything else is `unverified`, with the reason in words.
+  - The tests draw each image analytically at a known shift, so the expected offset is arithmetic in the test, not a property of the code. A perfect placement measures 0 km. Shifts of 4 and 7 km are consistent and measured to within 1.5 km. Shifts of 14 and 20 km are unverified. Cloud beside the coast adds unmatched crossings and no false residual. An image without coast, or with too few matches, says so.
+  - An image spanning the antimeridian is refused, not guessed at.
 
 *Rejected: inferring per-row times from the pass window and the line count.* It would place an image whose timing nobody measured, and the error would look like a property of the orbit.
 
@@ -8372,7 +8382,7 @@ All four questions carried from `MSP-SPEC.md` §9 are now resolved.
 | D-391 registering again is safe in every state | `client/src/meridian_client/{register_station,credentials}.py`; `tests/unit/{test_register_command,test_credentials}.py`; `tests/msp_conformance/test_register_command.py` |
 | D-392 a declared product's bytes sent to the platform itself, by hash (MSP 0.4) | `platform/src/meridian/api/msp/products.py`; `platform/src/meridian/observations/received_products.py`; `platform/src/meridian/store/product_blobs.py`; `deploy/migrations/sql/0034_product_transfer.sql`; `tests/msp_conformance/test_products_endpoint.py`, `tests/unit/test_received_products.py` |
 | D-393 the client sends a product once acknowledged, one per tick, when told to | `client/src/meridian_client/product_uploads.py`; `client/src/meridian_client/station_loop.py`; `client/src/meridian_client/station_config.py`; `tests/unit/test_product_uploads.py` |
-| D-394 a received image placed from the orbit flown and nominal nadir; its error measured | `platform/src/meridian/orbit/scan_geometry.py`; `tests/unit/test_scan_geometry.py` |
+| D-394 a received image placed from the orbit flown and nominal nadir; its error measured | `platform/src/meridian/orbit/scan_geometry.py`; `ingest/src/meridian_ingest/imagery/coastline.py`; `tests/unit/{test_scan_geometry,test_imagery_coastline}.py` |
 
 **On the joint review.** `MSP-SPEC.md` required a joint review by all three team members before Phase 1 implementation began. That review did not take place as a meeting. D-012 through D-022 were written instead: every gap the review would have been convened to find is recorded above with its reasoning and its rejected alternative, and the specification is frozen at 0.1 by that written record.
 
