@@ -524,12 +524,12 @@ button:not(:disabled), summary { cursor: pointer; }
   }
 }
 
-/* Ways in (Stage 37): three short lines under the nav, on every page. */
+/* Ways in (Stage 37): three short lines after the view, on every page. */
 .ways-in {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
   gap: var(--space-2) var(--space-4);
-  margin-block: 0 var(--space-4);
+  margin-block: var(--space-7) 0;
   padding-block: var(--space-3);
   border-block: 1px solid var(--rule);
   color: var(--muted);
@@ -540,6 +540,7 @@ button:not(:disabled), summary { cursor: pointer; }
 }
 
 .ways-in strong {
+  display: block;
   color: var(--ink);
 }
 
