@@ -196,6 +196,10 @@ convention = "google"
 "deploy/tools/imagery_check.py" = ["T201", "D", "ANN", "PLR", "C90"]
 # The station tier's backup, a host script like backup.py (D-287).
 "deploy/tools/station_archive.py" = ["T201", "D", "ANN", "PLR", "C90"]
+# Cuts the dashboard's Earth tiles from two pinned NASA images (D-408).
+"deploy/tools/make_earth_tiles.py" = ["T201", "D", "ANN", "PLR", "C90"]
+# Installs the map's basemap from pinned inputs (D-408).
+"deploy/tools/fetch_basemap.py" = ["T201", "D", "ANN", "PLR", "C90"]
 # ARCHITECTURE.md rule 2: only platform/orbit imports propagation libraries.
 # The ban below is global; this is the one module exempt from it, so the boundary
 # is checked by CI rather than remembered by a reviewer.

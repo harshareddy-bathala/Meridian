@@ -195,11 +195,17 @@ services:
       MERIDIAN_RELIABILITY_CONFIG: ${RELIABILITY_CONFIG:-}
       # Where the products stations send are kept, by hash (MSP §4.5, D-392).
       PRODUCTS_DIR: /var/lib/meridian/products
+      # The map's basemap, installed by deploy/tools/fetch_basemap.py and served
+      # at /basemap/ only once its manifest is there (D-408).
+      BASEMAP_DIR: /basemap
     # What the public API may serve from files: published summaries, and nothing
     # else. Not the datasets directory, so the process that faces the internet
     # never holds a snapshot it could be made to read (D-332).
     volumes:
       - ${PUBLISHED_DIR:-../data/published}:/published:ro
+      # The basemap: an OpenStreetMap extract and its fonts, the same for
+      # every reader, read-only like the summaries (D-408).
+      - ${BASEMAP_HOST_DIR:-../data/basemap}:/basemap:ro
       # Written only by PUT /msp/v0/products, and served by nothing (D-392).
       - products:/var/lib/meridian/products
     # For a laptop and for CI. docker-compose.public.yml removes it: with the
