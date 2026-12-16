@@ -4,7 +4,8 @@
 //
 // Layers, bottom to top: the page's ground, the Earth (NASA's Blue Marble, cut
 // into tiles under /assets/earth/ and served with the dashboard), the
-// graticule, each station's precision ring, and the stations. A station is a
+// graticule, borders and place names when the platform has a basemap
+// (basemap.ts), each station's precision ring, and the stations. A station is a
 // circle on a halo, solid when physical and hollow when simulated (rule 5),
 // which survives greyscale, and its tooltip says it in words; its colour
 // is its liveness, from the same tokens the list uses, so the two never
@@ -13,6 +14,7 @@
 import type { FeatureCollection, LineString, Point, Polygon } from "geojson";
 import type { ExpressionSpecification, LayerSpecification, StyleSpecification } from "maplibre-gl";
 
+import { BASEMAP_ATTRIBUTION, BASEMAP_GLYPHS, BASEMAP_TILES, basemapLayers } from "./basemap";
 import type { StationProperties } from "./stationFeatures";
 
 export type Projection = "globe" | "mercator";
@@ -138,13 +140,23 @@ export function buildStyle(
   projection: Projection,
   data: StyleData,
   earth: boolean,
+  /** Borders and names over the Earth, when the platform has a basemap (basemap.ts). */
+  basemap = false,
 ): StyleSpecification {
-  return {
+  const style: StyleSpecification = {
     version: 8,
     projection: { type: projection },
     sources: sources(data, earth),
     layers: [...baseLayers(colours, earth), ...stationLayers(colours)],
   };
+  if (basemap) {
+    style.glyphs = BASEMAP_GLYPHS;
+    style.sources.basemap = { type: "vector", url: BASEMAP_TILES, attribution: BASEMAP_ATTRIBUTION };
+    // Over the graticule, under the stations: a name never hides a station.
+    const firstStation = style.layers.findIndex((layer) => layer.id === "station-rings");
+    style.layers.splice(firstStation, 0, ...basemapLayers());
+  }
+  return style;
 }
 
 /** The page's own colours, read where the style needs them. */

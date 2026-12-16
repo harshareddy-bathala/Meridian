@@ -12,6 +12,7 @@ import type { Map as MapLibreMap, MapLayerMouseEvent, Popup } from "maplibre-gl"
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 
 import { livenessLabel, precisionLabel } from "../format";
+import { fetchBasemap, type Basemap } from "./basemap";
 import type { Station } from "../stations";
 import { graticuleCollection } from "./geometry";
 import { buildStyle, readColours, type Projection } from "./mapStyle";
@@ -71,13 +72,30 @@ function attachStationHandlers(map: MapLibreMap, popup: Popup, latest: () => Lat
   });
 }
 
-function styleFor(node: HTMLElement, latest: Latest) {
+function styleFor(node: HTMLElement, latest: Latest, basemap: Basemap | null) {
   const data = {
     graticule: graticuleCollection(),
     stations: stationPoints(latest.stations),
     rings: stationRings(latest.stations),
   };
-  return buildStyle(readColours(node), latest.projection, data, true);
+  return buildStyle(readColours(node), latest.projection, data, true, basemap !== null);
+}
+
+/** Errors that leave a gap in the picture, not a broken map: an Earth tile or the basemap. */
+function isGap(message: string): boolean {
+  return message.includes("/assets/earth") || message.includes("/basemap/");
+}
+
+let protocolAdded = false;
+
+/** MapLibre reads the basemap's one PMTiles file by range through this protocol, once per page. */
+async function addPmtilesProtocol(maplibre: typeof import("maplibre-gl")): Promise<void> {
+  if (protocolAdded) {
+    return;
+  }
+  const { Protocol } = await import("pmtiles");
+  maplibre.addProtocol("pmtiles", new Protocol().tile);
+  protocolAdded = true;
 }
 
 export interface Callbacks {
@@ -87,26 +105,28 @@ export interface Callbacks {
 
 /** A map in `node`, drawn from `latest()`, restyled when the reader's theme changes. */
 export async function createEngine(node: HTMLElement, latest: () => Latest, callbacks: Callbacks): Promise<Engine> {
-  const maplibre = await import("maplibre-gl");
+  const [maplibre, basemap] = await Promise.all([import("maplibre-gl"), fetchBasemap()]);
   maplibre.setWorkerUrl(workerUrl);
+  if (basemap !== null) {
+    await addPmtilesProtocol(maplibre);
+  }
+  const scheme = window.matchMedia("(prefers-color-scheme: dark)");
   const map = new maplibre.Map({
     container: node,
-    style: styleFor(node, latest()),
+    style: styleFor(node, latest(), basemap),
     center: [0, 20],
     zoom: 1,
     attributionControl: { compact: true },
   });
   map.on("load", callbacks.onReady);
   map.on("error", (event) => {
-    // A missing Earth tile is a gap in the picture, not a broken map.
-    if (!event.error.message.includes("/assets/earth/")) {
+    if (!isGap(event.error.message)) {
       callbacks.onFailed();
     }
   });
   attachStationHandlers(map, new maplibre.Popup({ closeButton: false, closeOnClick: false }), latest);
-  const scheme = window.matchMedia("(prefers-color-scheme: dark)");
   const restyle = () => {
-    map.setStyle(styleFor(node, latest()));
+    map.setStyle(styleFor(node, latest(), basemap));
   };
   scheme.addEventListener("change", restyle);
   return {
