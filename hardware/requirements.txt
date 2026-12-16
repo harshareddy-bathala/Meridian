@@ -1,0 +1,4 @@
+# Bench proposal pending parts. Install separately from the station client.
+cadquery==2.6.1
+trimesh==4.10.0
+scipy==1.17.0

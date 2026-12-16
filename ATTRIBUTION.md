@@ -205,6 +205,7 @@ file exists to document.
                   section gives, linking the original
 
 2026-12-15  Read yapiolibs/hamlib-rotctl-easycomm-parser at e9d0ef3c (Apache-2.0), its tokenizer, command parser and response formatters. Wrote the simulated position handler, sketch and host checks independently. Linked the upstream library without copying its source into this tree.
+2026-12-15  Read Raspberry Pi Ltd's Pi 5 and Active Cooler mechanical drawings (open mechanical drawings under raspberrypi.com/licensing/) and M.2 HAT+ product brief (CC BY-ND 4.0). Designed the tray, mounting posts, lid and checks independently from reference dimensions. No drawing or CAD file copied.
 ```
 
 ```
