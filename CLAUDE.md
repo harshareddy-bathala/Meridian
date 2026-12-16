@@ -136,6 +136,7 @@ meridian/
 ├── site/                 the static public website
 ├── deploy/               compose, migrations, the front, Prometheus rules, Grafana, backup and drill tools
 ├── firmware/             (planned) Arduino rotator controller
+├── hardware/             fixed-station bench proposals: receive circuit, CadQuery models (D-402)
 ├── dashboard/            web front end, served by the platform
 ├── ingest/               distribution: meridian-ingest
 │   └── src/meridian_ingest/     external archive adapters, raw store, loader
