@@ -203,6 +203,8 @@ file exists to document.
             Copied: the Covenant's text, verbatim apart from that contact. CC BY
                   4.0 permits it with credit, which the file's own Attribution
                   section gives, linking the original
+
+2026-12-15  Read yapiolibs/hamlib-rotctl-easycomm-parser at e9d0ef3c (Apache-2.0), its tokenizer, command parser and response formatters. Wrote the simulated position handler, sketch and host checks independently. Linked the upstream library without copying its source into this tree.
 ```
 
 ```

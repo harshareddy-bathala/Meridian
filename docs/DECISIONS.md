@@ -8049,6 +8049,29 @@ Stage 24's last acceptance clause is *the platform survives a 72-hour unattended
 
 ---
 
+## D-401 — Simulate the rotator on a separate bench
+
+**2026-12-15 · accepted for bench testing** · *D-066, D-094, D-126, PROJECT.md §§15–17*
+
+The Uno R4 WiFi can test the serial boundary before any motor hardware is
+selected. Hamlib model 202 owns EasyComm II on the host. The sketch links
+a pinned Apache-2.0 library for command parsing and response formatting.
+The host test runs the same simulated position handler as the board.
+A successful readback proves only that a command made the round trip.
+
+The opt-in `BenchRotator` uses one caller-supplied position per capture and
+a dedicated loopback port. With instantaneous simulated movement, a missing
+or stale readback can refuse preparation immediately. The executor must never
+wait for a physical slew. Continuous pointing would require inventing a source
+of time-dependent positions that the assignment does not have.
+
+No motor outputs, live station wiring, pointing tables, client propagation,
+slew claims or changes to MSP follow from this. The fixed antenna keeps
+`NullRotator`. Live tracking still needs D-126's pointing source, measured
+turnaround (D-066), chosen hardware and independent position feedback.
+
+---
+
 ## D-406 — A picture Meridian's own station received is published beside the archives' as a scene of its own class, one per published area it covers, saying which reception it came from and how well it is placed
 
 **2026-12-15 · proposed** · *`ingest/src/meridian_ingest/imagery/{model_checks,model_manifest,model_reception}.py`; `platform/src/meridian/api/public/models/imagery.py`; `tests/unit/{test_imagery_endpoint_models,test_imagery_model,test_public_privacy}.py`; `docs/THREAT-MODEL.md` §7; Stage 40. Settled with Codex as S-7 on the board. Applies D-371, D-373, D-376, D-378, D-394, rule 5 and rule 8.*
@@ -8512,6 +8535,7 @@ All four questions carried from `MSP-SPEC.md` §9 are now resolved.
 | D-395 physical RTL-SDR capture | `client/src/meridian_client/reception/{rtl_sdr,process_group,subprocess_decoder}.py`, `station_config.py`, `station_wiring.py`, `tests/unit/test_rtl_sdr.py` |
 | D-396 offline SatDump wrapper and replay isolation | `client/src/meridian_client/{satdump,replay}.py`, `client/pyproject.toml`, `tests/unit/{test_satdump,test_station_runners}.py`, `ATTRIBUTION.md` |
 | D-397 station service and commissioning | `deploy/station/{meridian-station.service,station.toml.example}`, `docs/OPERATIONS.md`, `tests/unit/test_rtl_sdr.py` |
+| D-401 simulated rotator bench | `firmware/`, `ATTRIBUTION.md`, `client/src/meridian_client/reception/bench_rotator.py`, `tests/unit/test_{bench_rotator,reception_surface}.py` |
 | D-406 a received picture published as its own class, one scene per area, with its reception | `ingest/src/meridian_ingest/imagery/{model_checks,model_manifest,model_reception,sources,caption_received,received,publish}.py`; `platform/src/meridian/api/public/models/imagery.py`; `tests/unit/{test_imagery_endpoint_models,test_imagery_received}.py`; `dashboard/src/{imageryReception.ts,SceneReception.tsx,Imagery.tsx}` |
 
 **On the joint review.** `MSP-SPEC.md` required a joint review by all three team members before Phase 1 implementation began. That review did not take place as a meeting. D-012 through D-022 were written instead: every gap the review would have been convened to find is recorded above with its reasoning and its rejected alternative, and the specification is frozen at 0.1 by that written record.
