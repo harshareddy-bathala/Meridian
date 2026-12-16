@@ -26,6 +26,7 @@ from meridian_client.observation_message import (
     parse_observation_ack,
 )
 from meridian_client.observation_queue import ObservationQueue, QueuedObservation
+from meridian_client.product_uploads import UploadQueue, declared_products
 from meridian_client.transport import UNAUTHORIZED, MspTransport, ProtocolError
 
 __all__ = [
@@ -69,7 +70,10 @@ class SubmissionRun:
 
 
 def submit_pending(
-    transport: MspTransport, queue: ObservationQueue, now: datetime
+    transport: MspTransport,
+    queue: ObservationQueue,
+    now: datetime,
+    uploads: UploadQueue | None = None,
 ) -> SubmissionRun:
     """Send every queued observation the platform will take, oldest first.
 
@@ -80,6 +84,8 @@ def submit_pending(
         now: The current instant, used only to tell an entry the platform's
             acceptance window has moved past. Passed in rather than read so the
             rule is testable at a fixed moment.
+        uploads: Where an acknowledged observation's products are queued to be
+            sent, when the station sends them (D-393); ``None`` when it does not.
 
     Returns:
         The assignments acknowledged, and a stop reason if the loop must end.
@@ -102,7 +108,7 @@ def submit_pending(
             _set_aside_as_too_late(queue, entry)
             continue
         try:
-            _submit_one(transport, queue, entry)
+            _submit_one(transport, queue, entry, uploads)
         except ProtocolError as exc:
             if exc.code == UNAUTHORIZED:
                 return SubmissionRun(tuple(submitted), UNAUTHORIZED)
@@ -177,7 +183,10 @@ def _set_aside(
 
 
 def _submit_one(
-    transport: MspTransport, queue: ObservationQueue, entry: QueuedObservation
+    transport: MspTransport,
+    queue: ObservationQueue,
+    entry: QueuedObservation,
+    uploads: UploadQueue | None,
 ) -> None:
     """Send one queued observation and drop it once the platform confirms it.
 
@@ -190,6 +199,11 @@ def _submit_one(
     acknowledgement = parse_observation_ack(
         transport.observations(entry.body), entry.assignment_id
     )
+    # Queued before the observation is dropped, and only now that the platform
+    # has it on record: that record is what permits the upload (D-392, D-393).
+    if uploads is not None:
+        for sha256 in declared_products(entry.body):
+            uploads.add(sha256)
     queue.discard(entry.assignment_id)
     _log.info(
         "observation %s accepted for %s%s",

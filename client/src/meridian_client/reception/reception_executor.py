@@ -13,8 +13,8 @@ phases like this:
   receiver is alive, ``processing`` while a decode waits or runs, ``degraded``
   when a pass is open and not being captured (D-121).
 
-**Nothing here blocks.** The receiver and decoder are other processes or files,
-polled; the only waits are the bounded seconds of stopping one.
+**No call waits for the pass to finish.** Physical receiver startup waits for
+samples and tuning confirmation. Startup and shutdown have bounded waits.
 
 **A synthetic receiver cannot report for a real station.** The executor refuses
 that pairing on construction, before any pass (D-125, hard rule 5).

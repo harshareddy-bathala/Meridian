@@ -30,6 +30,7 @@ from pathlib import Path
 from meridian_client.reception.disk_guard import DiskGuard
 from meridian_client.reception.outcome_rules import OutcomePolicy
 from meridian_client.reception.product_store import DEFAULT_MAX_BYTES
+from meridian_client.reception.rtl_sdr import DEFAULT_RATE_HZ
 from meridian_client.reception.subprocess_decoder import DecoderCommand
 from meridian_client.reception.synthetic_receivers import RecordingSource
 
@@ -42,14 +43,22 @@ __all__ = [
     "load_station_config",
 ]
 
-RECEIVER_KINDS = ("simulated", "replay")
-"""What a station can receive with today.
+RECEIVER_KINDS = ("simulated", "replay", "rtl_sdr")
 
-No physical SDR adapter ships yet (D-124), and naming one here would promise
-something that does not exist. A station configured for one is told so.
-"""
-
-TABLES = frozenset({"station", "receiver", "decoders", "policy", "disk", "retention"})
+TABLES = frozenset(
+    {
+        "station",
+        "receiver",
+        "decoders",
+        "policy",
+        "disk",
+        "retention",
+        "profile",
+        "products",
+    }
+)
+"""Every table a station's file may hold. ``[profile]`` is read only by
+``meridian-register`` (:mod:`meridian_client.station_profile`, D-390)."""
 RECORDING_KEYS = frozenset(
     {"path", "sample_rate_hz", "sample_format", "centre_freq_hz", "gain_db"}
 )
@@ -70,6 +79,7 @@ class StationPaths:
     outbox: Path
     captures: Path
     products: Path
+    uploads: Path
 
     @classmethod
     def under(cls, state_dir: Path) -> StationPaths:
@@ -82,6 +92,7 @@ class StationPaths:
             outbox=state_dir / "outbox",
             captures=state_dir / "captures",
             products=state_dir / "products",
+            uploads=state_dir / "uploads",
         )
 
 
@@ -91,7 +102,7 @@ class ReceiverConfig:
 
     kind: str
     sample_rate_hz: int = 1_000
-    """The simulated receiver's rate. The replay receiver takes each recording's
+    """The live or simulated receiver's rate. The replay receiver takes each recording's
     own instead."""
 
     recordings: Mapping[str, RecordingSource] = field(default_factory=dict)
@@ -111,6 +122,9 @@ class StationConfig:
     keep_recordings: bool
     products_max_bytes: int = DEFAULT_MAX_BYTES
     """How much the product store may hold before it evicts the oldest (D-176)."""
+    upload_products: bool = False
+    """Whether to send each declared product's bytes to the platform (MSP §4.5,
+    D-393). Off unless the file says so: a station's uplink is its owner's."""
 
 
 def load_station_config(path: Path) -> StationConfig:
@@ -136,27 +150,30 @@ def load_station_config(path: Path) -> StationConfig:
         raise ConfigError(f"{path} is not valid TOML: {exc}") from exc
 
     _refuse_unknown(set(stored), TABLES, "table")
-    beside = path.parent
+    beside = path.absolute().parent
     station = _table(stored, "station", {"base_url", "state_dir"})
     receiver = _table(stored, "receiver", {"kind", "sample_rate_hz", "recordings"})
+    configured = _receiver(receiver, beside)
     retention = _table(stored, "retention", {"keep_recordings", "products_max_bytes"})
     return StationConfig(
         base_url=_text(station, "base_url", default="http://localhost:8000"),
         paths=StationPaths.under(
             _path(station, "state_dir", beside, default=beside / "state")
         ),
-        receiver=_receiver(receiver, beside),
+        receiver=configured,
         decoders=_decoders(_table(stored, "decoders", None)),
         policy=_policy(
             _table(stored, "policy", {"snr_threshold_db", "minimum_coverage"})
         ),
         disk=_disk(
-            _table(stored, "disk", {"bytes_per_second", "margin", "reserve_bytes"})
+            _table(stored, "disk", {"bytes_per_second", "margin", "reserve_bytes"}),
+            configured,
         ),
         keep_recordings=_flag(retention, "keep_recordings"),
         products_max_bytes=_whole(
             retention, "products_max_bytes", default=DEFAULT_MAX_BYTES
         ),
+        upload_products=_flag(_table(stored, "products", {"upload"}), "upload"),
     )
 
 
@@ -165,9 +182,13 @@ def _receiver(stored: Mapping[str, object], beside: Path) -> ReceiverConfig:
     kind = _text(stored, "kind", default="simulated")
     if kind not in RECEIVER_KINDS:
         known = ", ".join(RECEIVER_KINDS)
-        raise ConfigError(
-            f"receiver.kind must be one of {known}, not {kind!r}; no physical "
-            "receiver adapter ships yet (D-124)"
+        raise ConfigError(f"receiver.kind must be one of {known}, not {kind!r}")
+    if kind == "rtl_sdr":
+        if "recordings" in stored:
+            raise ConfigError("rtl_sdr cannot use replay recordings")
+        return ReceiverConfig(
+            kind=kind,
+            sample_rate_hz=_whole(stored, "sample_rate_hz", default=DEFAULT_RATE_HZ),
         )
     named = _sub_table(stored.get("recordings", {}), "receiver.recordings")
     recordings = {
@@ -235,11 +256,16 @@ def _policy(stored: Mapping[str, object]) -> OutcomePolicy:
         raise ConfigError(f"policy: {exc}") from exc
 
 
-def _disk(stored: Mapping[str, object]) -> DiskGuard:
+def _disk(stored: Mapping[str, object], receiver: ReceiverConfig) -> DiskGuard:
     """The ``[disk]`` table: how much room a capture needs before it starts."""
+    live = receiver.kind == "rtl_sdr"
+    rate = 2 * receiver.sample_rate_hz if live else 2_048_000
+    configured = _whole(stored, "bytes_per_second", default=rate)
+    if live and configured < rate:
+        raise ConfigError(f"rtl_sdr needs disk.bytes_per_second of at least {rate}")
     try:
         return DiskGuard(
-            bytes_per_second=_whole(stored, "bytes_per_second", default=2_048_000),
+            bytes_per_second=configured,
             margin=_number(stored, "margin", default=1.25),
             reserve_bytes=_whole(stored, "reserve_bytes", default=1024**3),
         )

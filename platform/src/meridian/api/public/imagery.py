@@ -269,7 +269,7 @@ def _read_manifest(path: str, mtime_ns: int, size: int) -> SceneManifest:
 
     Raises:
         ValueError: Its bytes do not hash to the name it is published under,
-            or it is not an ``imagery-manifest-1`` manifest.
+            or it is not a manifest this version reads.
     """
     del mtime_ns  # part of the cache key only
     data = Path(path).read_bytes()
@@ -298,6 +298,9 @@ def _scene(entry: ImageryIndexEntry, manifest: SceneManifest) -> ImageryScene:
         display=f"{FILES_PREFIX}/{entry.hash}/display.png",
         size_bytes=entry.size_bytes,
         simulated=entry.simulated,
+        placement=(
+            None if manifest.reception is None else manifest.reception.placement.verdict
+        ),
     )
 
 

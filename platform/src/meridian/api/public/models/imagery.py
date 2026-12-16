@@ -23,9 +23,10 @@ This module imports nothing from ``meridian_ingest``, which the platform image
 does not install (D-138). ``tests/unit/test_imagery_endpoint_models.py`` holds
 its fields equal to the records the publisher writes.
 
-Every scene is public archive imagery, credited, but for the demonstration's
-synthetic scene, which every layer labels simulated (rule 5, D-378). None is
-received by Meridian yet (D-086).
+Every scene is public archive imagery, credited, but for two kinds: the
+demonstration's synthetic scene, which every layer labels simulated (rule 5,
+D-378), and a ``received`` scene, which one of Meridian's own stations received
+and whose manifest states that reception (D-406).
 """
 
 from __future__ import annotations
@@ -36,8 +37,14 @@ from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from meridian.api.public.models.imagery_reception import (
+    RECEIVED_TEMPLATES,
+    SceneReception,
+)
+
 __all__ = [
     "MANIFEST_SCHEMA",
+    "RECEIVED_MANIFEST_SCHEMA",
     "REQUIRED_FILES",
     "ImageryIndexEntry",
     "ImageryIndexFile",
@@ -54,6 +61,11 @@ __all__ = [
 ]
 
 MANIFEST_SCHEMA = "imagery-manifest-1"
+RECEIVED_MANIFEST_SCHEMA = "imagery-manifest-2"
+"""A received scene's manifest: version 1 and its reception (D-406)."""
+RECEIVED_SOURCE_ID = "meridian_received"
+RECEIVED_INPUTS = frozenset({"product", "element_set", "observation", "coastline"})
+RECEIVED_ONCE = RECEIVED_INPUTS | {"template", "areas_summary"}
 REQUIRED_FILES = ("scene.tif", "scene.png", "scene.pgw", "display.png")
 """The four files every scene publishes beside its tiles."""
 
@@ -66,7 +78,7 @@ FILE_PATH = (
 )
 """A published file's path, as the publisher allows one: a tile, or one flat name."""
 
-SourceClass = Literal["high_resolution", "older_record", "daily_wide"]
+SourceClass = Literal["high_resolution", "older_record", "daily_wide", "received"]
 Latitude = Annotated[float, Field(ge=-90.0, le=90.0)]
 Longitude = Annotated[float, Field(ge=-180.0, le=180.0)]
 
@@ -157,6 +169,10 @@ class SceneInput(_Strict):
         "gazetteer",
         "areas_summary",
         "template",
+        "product",
+        "element_set",
+        "observation",
+        "coastline",
     ]
     ref: str = Field(min_length=1, max_length=300)
     sha256: str = Field(pattern=_SHA256)
@@ -171,7 +187,11 @@ class SceneFile(_Strict):
 
 
 class SceneManifest(_Strict):
-    """``imagery-manifest-1``: what a scene shows, how it was made, and its files."""
+    """What a scene shows, how it was made, and its files.
+
+    ``imagery-manifest-1`` for an archive scene; ``imagery-manifest-2`` for a
+    received one, which adds the reception it came from (D-406).
+    """
 
     model_config = ConfigDict(
         extra="forbid",
@@ -181,7 +201,7 @@ class SceneManifest(_Strict):
         serialize_by_alias=True,
     )
 
-    schema_: Literal["imagery-manifest-1"] = Field(alias="schema")
+    schema_: Literal["imagery-manifest-1", "imagery-manifest-2"] = Field(alias="schema")
     method: Literal["imagery-1"]
     area_id: int = Field(ge=1)
     area_label: str = Field(min_length=1)
@@ -210,9 +230,15 @@ class SceneManifest(_Strict):
     annotations: list[SceneAnnotation]
     inputs: list[SceneInput] = Field(min_length=1)
     files: list[SceneFile]
+    reception: SceneReception | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    """A received scene's reception. An archive scene's file has no such field,
+    and the API serves its manifest as published, so none is added here."""
 
     @model_validator(mode="after")
     def _whole(self) -> Self:
+        self._class()
         if hashlib.sha256(self.caption.encode()).hexdigest() != self.caption_sha256:
             raise ValueError("the caption does not hash to the digest it states")
         if self.zoom_min > self.zoom_max:
@@ -224,6 +250,38 @@ class SceneManifest(_Strict):
         if missing or not any(path.startswith("tiles/") for path in paths):
             raise ValueError(f"a scene publishes {missing} and a tile as well")
         return self
+
+    def _class(self) -> None:
+        """The class decides the schema and whether a reception is stated."""
+        received = self.source_class == "received"
+        if received != (self.reception is not None):
+            raise ValueError("a received scene, and only one, states its reception")
+        if not received and "reception" in self.model_fields_set:
+            raise ValueError("only a received scene's manifest has a reception field")
+        if received != (self.schema_ == RECEIVED_MANIFEST_SCHEMA):
+            raise ValueError("a received scene, and only one, is imagery-manifest-2")
+        if received:
+            self._received()
+
+    def _received(self) -> None:
+        """Measured, ours, cloudless by statement, and pinned to its reception."""
+        if self.simulated:
+            raise ValueError("a received scene is a measured reception (rule 5)")
+        if self.source_id != RECEIVED_SOURCE_ID:
+            raise ValueError(f"a received scene's source is {RECEIVED_SOURCE_ID}")
+        if self.cloud_fraction is not None:
+            raise ValueError("a received scene has no cloud fraction")
+        kinds: list[str] = [one.kind for one in self.inputs]
+        missing = RECEIVED_INPUTS - set(kinds)
+        if missing:
+            raise ValueError(f"a received scene is pinned to {sorted(missing)} too")
+        twice = sorted(kind for kind in RECEIVED_ONCE if kinds.count(kind) != 1)
+        if twice:
+            raise ValueError(f"a received scene cites {twice} exactly once each")
+        (template,) = (one for one in self.inputs if one.kind == "template")
+        pinned = RECEIVED_TEMPLATES.get(self.caption_template)
+        if (template.ref, template.sha256) != (self.caption_template, pinned):
+            raise ValueError("a received scene cites its own caption template")
 
     def file(self, path: str) -> SceneFile | None:
         """The listed file at ``path``, or ``None``."""
@@ -254,6 +312,10 @@ class ImageryScene(BaseModel):
     simulated: bool
     """True only for the demonstration's synthetic scene; an archive's scene is
     its archive's measurement (rule 5, D-378)."""
+
+    placement: Literal["consistent", "unverified"] | None = None
+    """A received scene's placement verdict, so a card can warn as prominently
+    as it shows the picture; null for an archive scene (D-406)."""
 
 
 class ImageryList(BaseModel):

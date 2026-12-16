@@ -50,6 +50,7 @@ from meridian_client.held_assignments import AssignmentRecord
 from meridian_client.observation_message import build_observation_body
 from meridian_client.observation_queue import ObservationQueue
 from meridian_client.observation_submission import submit_pending
+from meridian_client.product_uploads import Uploads
 from meridian_client.transport import (
     READ_TIMEOUT_S,
     UNAUTHORIZED,
@@ -139,17 +140,22 @@ class StationLoop:
         executor: What actually receives. :class:`~meridian_client.execution.
             NullExecutor` for a station with no radio attached.
         queue: Where finished observations wait until the platform has them.
+        uploads: Where declared products wait to be sent, for a station that
+            sends them (D-393); ``None`` for one that does not.
     """
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 — a station's five parts, and its optional sixth
         self,
         transport: MspTransport,
         credentials: StationCredentials,
         record: AssignmentRecord,
         executor: PassExecutor,
         queue: ObservationQueue,
+        *,
+        uploads: Uploads | None = None,
     ) -> None:
         """Wire a station together. Nothing is sent until :meth:`tick`."""
+        self._uploads = uploads
         self._transport = transport
         self._credentials = credentials
         self._record = record
@@ -205,13 +211,18 @@ class StationLoop:
                 return work
 
             accepted = self._record.accept(response.assignments)
-            run = submit_pending(self._transport, self._queue, now)
+            uploads = self._uploads
+            queue = uploads.queue if uploads is not None else None
+            run = submit_pending(self._transport, self._queue, now, queue)
+            stop = run.stop_reason
+            if stop is None and uploads is not None:
+                stop = uploads.send_next(self._transport).stop_reason
         return replace(
             work,
             heartbeat_sent=True,
             accepted=tuple(one.assignment_id for one in accepted),
             submitted=run.submitted,
-            stop_reason=run.stop_reason,
+            stop_reason=stop,
         )
 
     def run(self, *, stop_after_ticks: int | None = None) -> str | None:

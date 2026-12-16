@@ -25,6 +25,7 @@ Reference: docs/DECISIONS.md D-133, D-229, D-326, D-374.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -135,9 +136,14 @@ def annotate_scene(  # noqa: PLR0913 — the area, its summary and the records' 
         gazetteer: The area's chosen gazetteer, overriding the size rule.
 
     Raises:
-        MalformedImageryError: The summary's changes cannot be read.
+        MalformedImageryError: The summary's changes cannot be read, the file
+            is no longer the one ``published`` was read from, or ``area`` is
+            not the area it publishes under that id.
     """
-    changes = read_changes(summary_path, area.area_id)
+    if area not in published.areas:
+        message = f"area {area.area_id} is not an area the summary publishes as given"
+        raise MalformedImageryError(message)
+    changes = read_changes(summary_path, area.area_id, sha256=published.file_sha256)
     fires = fire_records(store, area.bounds, acquired_at)
     places = place_labels(store, area.bounds, gazetteer)
     own = (
@@ -225,15 +231,26 @@ def _change_marker(
     )
 
 
-def read_changes(path: Path, area_id: int) -> tuple[AreaChange, ...]:
+def read_changes(
+    path: Path, area_id: int, *, sha256: str | None = None
+) -> tuple[AreaChange, ...]:
     """The changes an ``areas-summary-1`` file states for one area, in its order.
 
+    ``sha256``, when given, is the digest the scene will cite the file by: the
+    bytes read here must be those bytes, or the markers and the citation would
+    name two different files.
+
     Raises:
-        MalformedImageryError: The file is unreadable, or a change of this area
-            is missing a field it is read by.
+        MalformedImageryError: The file is unreadable, is not the file
+            ``sha256`` names, or a change of this area is missing a field it is
+            read by.
     """
     try:
-        stored = json.loads(path.read_bytes())
+        raw = path.read_bytes()
+        if sha256 is not None and hashlib.sha256(raw).hexdigest() != sha256:
+            message = f"{path} changed after its areas were read"
+            raise MalformedImageryError(message)
+        stored = json.loads(raw)
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         message = f"{path} could not be read for its changes: {exc}"
         raise MalformedImageryError(message) from exc

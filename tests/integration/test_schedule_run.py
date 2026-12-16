@@ -1179,3 +1179,78 @@ def test_a_window_declared_over_held_work_takes_it_back_for_good(
     again = run_schedule(rollback, SkyfieldOrbitService(), a_request())
     assert again.scheduled == 0
     assert len(again.passes_in_declared_maintenance) == 1
+
+
+@pytest.mark.parametrize(("start", "end"), [(-1, 0), (11, 12)])
+def test_maintenance_in_the_recording_margin_prevents_reissue(
+    rollback: Any, network: dict[str, int], start: int, end: int
+) -> None:
+    """Only the recording margin overlaps, possibly outside the search horizon."""
+    from meridian.store.maintenance import withdraw_window
+
+    with rollback.cursor() as cur:
+        pass_id = _insert_pass(
+            cur, network[METEOR], satellite_id=METEOR, at_minute=0, max_elevation_deg=40
+        )
+    orbit = SkyfieldOrbitService()
+    assert run_schedule(rollback, orbit, a_request()).scheduled == 1
+    window = _maintain(rollback, start, end)
+    assert _rows_for(rollback, pass_id)[0][3:5] == ("revoked", "maintenance")
+
+    again = run_schedule(rollback, orbit, a_request())
+    assert again.passes_in_declared_maintenance == (pass_id,)
+    assert again.rows_written == 0
+    assert withdraw_window(
+        rollback, station_id=STATION, window_id=window, now=HORIZON_START
+    )
+    assert run_schedule(rollback, orbit, a_request()).scheduled == 1
+    assert len(_rows_for(rollback, pass_id)) == 2
+
+
+@pytest.mark.parametrize("reason", ["offline", "declined"])
+def test_a_window_blocks_reinstatement_of_previously_revoked_work(
+    rollback: Any, network: dict[str, int], reason: str
+) -> None:
+    from meridian.store.maintenance import withdraw_window
+    from meridian.store.revocations import reinstate_named
+
+    with rollback.cursor() as cur:
+        pass_id = _insert_pass(
+            cur, network[METEOR], satellite_id=METEOR, at_minute=0, max_elevation_deg=40
+        )
+    orbit = SkyfieldOrbitService()
+    _heard(rollback, BEFORE)
+    run_schedule(rollback, orbit, a_request(now=BEFORE))
+    held = _rows_for(rollback, pass_id)[0][1]
+    if reason == "offline":
+        _heard(rollback, BEFORE - timedelta(minutes=10))
+        assert run_schedule(rollback, orbit, a_request(now=BEFORE)).revoked == 1
+    else:
+        rollback.execute(
+            "update assignments set state = 'held' where assignment_id = %s", (held,)
+        )
+        assert revoke_declined(rollback, STATION, still_held=[], now=BEFORE) == 1
+
+    window = _maintain(rollback, 0, 30)
+    now = HORIZON_START - timedelta(minutes=30)
+    assert reinstate_named(rollback, STATION, named=[held], now=now) == 0
+    assert _rows_for(rollback, pass_id)[0][3:5] == ("revoked", reason)
+    assert withdraw_window(rollback, station_id=STATION, window_id=window, now=now)
+    assert reinstate_named(rollback, STATION, named=[held], now=now) == 1
+
+
+@pytest.mark.parametrize("before", [True, False])
+def test_maintenance_ending_or_starting_at_the_recording_edge_is_clear(
+    rollback: Any, network: dict[str, int], before: bool
+) -> None:
+    """The recording and the owner's window are both half-open."""
+    with rollback.cursor() as cur:
+        _insert_pass(
+            cur, network[METEOR], satellite_id=METEOR, at_minute=0, max_elevation_deg=40
+        )
+    margin = timing_uncertainty_at_age((HORIZON_START - EPOCH).total_seconds())
+    if before:
+        _maintain(rollback, -1, -margin.sigma_s / 60)
+    else:
+        _maintain(rollback, 11 + margin.sigma_s / 60, 12)
+    assert run_schedule(rollback, SkyfieldOrbitService(), a_request()).scheduled == 1

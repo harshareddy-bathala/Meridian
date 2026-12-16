@@ -206,3 +206,23 @@ file exists to document.
 
 2026-12-15  Read yapiolibs/hamlib-rotctl-easycomm-parser at e9d0ef3c (Apache-2.0), its tokenizer, command parser and response formatters. Wrote the simulated position handler, sketch and host checks independently. Linked the upstream library without copying its source into this tree.
 ```
+
+```
+2026-12-15  Receive-only RTL-SDR capture
+            Read: Debian rtl_sdr(1), https://manpages.debian.org/testing/rtl-sdr/rtl_sdr.1.en.html
+                  (rtl-sdr, GPL-2.0). Console output example in SDR Setup,
+                  https://gnss-learning.org/wp-content/uploads/2022/08/05_SDR_Setup.pdf
+                  (no separate licence identified).
+            Wrote: Meridian's receiver supervision, tuning checks and tests.
+            Copied: none
+```
+
+```
+2026-12-15  Offline SatDump wrapper
+            Read: SatDump CLI usage at https://docs.satdump.org/ and Meteor M
+                  pipeline names at https://github.com/SatDump/SatDump.Docs/blob/master/pipelines.rst,
+                  plus SatDump's sample format settings in satdump_cfg.json.
+                  SatDump and SatDump.Docs are GPL-3.0.
+            Wrote: Meridian's independent command wrapper, product checks and tests.
+            Copied: none
+```

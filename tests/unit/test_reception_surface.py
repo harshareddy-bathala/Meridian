@@ -27,6 +27,7 @@ from meridian_client.reception import (
     null_rotator,
     protocols,
     reception_executor,
+    rtl_sdr,
     subprocess_decoder,
     synthetic_receivers,
 )
@@ -52,6 +53,7 @@ def public_members(cls: type) -> set[str]:
     ("cls", "surface"),
     [
         (protocols.Receiver, RECEIVER_SURFACE),
+        (rtl_sdr.RtlSdrReceiver, RECEIVER_SURFACE),
         (synthetic_receivers.SimulatedReceiver, RECEIVER_SURFACE),
         (synthetic_receivers.FileReplayReceiver, RECEIVER_SURFACE),
         (protocols.RotatorController, ROTATOR_SURFACE),
@@ -89,6 +91,7 @@ def test_the_scan_covers_the_package() -> None:
     assert {path.name for path in RECEPTION_SOURCES} >= {
         "protocols.py",
         "synthetic_receivers.py",
+        "rtl_sdr.py",
         "null_rotator.py",
         "capture_folder.py",
         "subprocess_decoder.py",

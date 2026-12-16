@@ -764,6 +764,17 @@ tr.selected {
   margin: 0;
 }
 
+/* A received picture whose placement the coastline check could not confirm:
+   said as plainly as the picture is shown (D-406). */
+.placement-warning {
+  margin: var(--space-2) 0 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--warning);
+  border-left-width: 4px;
+  color: var(--warning);
+  font-weight: 600;
+}
+
 .scene-display {
   max-width: 75rem;
   margin: 0 0 var(--space-4);

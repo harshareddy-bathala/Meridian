@@ -40,9 +40,11 @@
 /api/v1/areas
 /api/v1/imagery
 /api/v1/imagery?limit=200
+/api/v1/imagery?source_class=received
 /api/v1/imagery?area={area}&source_class=high_resolution&limit=1
 /api/v1/imagery?area={area}&source_class=older_record&limit=1
 /api/v1/imagery?area={area}&source_class=daily_wide&limit=1
+/api/v1/imagery?area={area}&source_class=received&limit=1
 /api/v1/reports/weekly
 /api/v1/reports/criteria
 /api/v1/datasets
