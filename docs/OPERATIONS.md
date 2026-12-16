@@ -373,7 +373,9 @@ sudo systemctl daemon-reload
 ```
 
 These are first-install commands. Preserve existing configuration on upgrades.
-Set `station.base_url` to the platform. Check the unit's `PATH` for both
+Set `station.base_url` to the platform, and replace every value under
+`[profile]` with this station's own. Register once, as § Registering a station
+describes, before enabling the unit. Check the unit's `PATH` for both
 external programs. For an existing account, run
 `sudo usermod -aG plugdev meridian-station` so manual checks and the unit have
 the same device access. Keep credentials under the service account's state

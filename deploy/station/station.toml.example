@@ -29,3 +29,25 @@ reserve_bytes = 1073741824
 # For commissioning. Review free space and turn this off after validation.
 keep_recordings = true
 products_max_bytes = 2147483648
+
+[profile]
+# What meridian-register tells the platform (D-390). The running station ignores
+# it. Replace every value with this station's own; the position is published
+# only to location_precision_decimals.
+name = "station-001"
+operator = "meridian"
+lat_deg = 12.9716
+lon_deg = 77.5946
+alt_m = 920.0                       # above the ellipsoid
+location_precision_decimals = 2
+horizon_mask = [[0.0, 5.0], [90.0, 12.0]]   # [azimuth_deg, min_elevation_deg]
+# An rtl_sdr receiver hears the sky, so this station registers as measured.
+
+[[profile.chains]]
+band = "vhf"
+freq_min_hz = 136000000
+freq_max_hz = 138000000
+modes = ["lrpt"]
+polarisation = "rhcp"
+tracking = false
+min_elevation_deg = 10.0
