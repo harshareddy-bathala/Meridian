@@ -7823,6 +7823,9 @@ Stage 24's last acceptance clause is *the platform survives a 72-hour unattended
 *Rejected: waiting for the Pi.* The Pi now runs only the station client, so a run on it would measure a deployment that no longer exists, and would hold the last acceptance clause until January for no gain in evidence.
 
 *Rejected: an Azure VM.* It was considered at about the same price. The AWS credits are already in hand, the production host is there, and AWS keeps the tooling to one cloud.
+
+---
+
 ## D-401 — Simulate the rotator on a separate bench
 
 **2026-12-15 · accepted for bench testing** · *D-066, D-094, D-126, PROJECT.md §§15–17*
