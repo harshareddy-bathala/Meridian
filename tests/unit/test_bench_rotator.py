@@ -116,3 +116,41 @@ def test_failed_stop_is_visible_and_releases_bench(
             rotator.release()
             assert client.fileno() == -1
     assert caplog.text.count("stop unconfirmed") == 1
+
+
+@pytest.mark.parametrize("readback", [b"43.200000\n12.700000\n", b"43.24\n12.66\n"])
+def test_readback_within_half_a_tenth_is_accepted(
+    plan: CapturePlan, connect: MagicMock, readback: bytes
+) -> None:
+    """A rotctld that prints more digits, or rounds its float, still agrees."""
+    client, peer = socket.socketpair()
+    with peer:
+        connect.return_value = client
+        peer.sendall(b"RPRT 0\n" + readback + b"RPRT 0\n")
+        rotator = simulated()
+        rotator.prepare(plan)
+        rotator.release()
+
+
+def test_readback_beyond_half_a_tenth_is_refused(
+    plan: CapturePlan, connect: MagicMock
+) -> None:
+    client, peer = socket.socketpair()
+    with peer:
+        connect.return_value = client
+        peer.sendall(b"RPRT 0\n43.26\n12.70\n")
+        with pytest.raises(CaptureRefusedError, match="disagrees"):
+            simulated().prepare(plan)
+        assert client.fileno() == -1
+
+
+@pytest.mark.parametrize("error", [KeyError("plan"), RuntimeError("bug")])
+def test_any_lookup_failure_refuses_without_connecting(
+    plan: CapturePlan, connect: MagicMock, error: Exception
+) -> None:
+    def lookup(_: CapturePlan) -> tuple[float, float]:
+        raise error
+
+    with pytest.raises(CaptureRefusedError, match="no simulated position"):
+        BenchRotator(lookup, port=4533).prepare(plan)
+    connect.assert_not_called()

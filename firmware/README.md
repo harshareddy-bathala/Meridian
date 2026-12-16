@@ -51,8 +51,10 @@ positions and closes both processes. No real serial port is opened. The
 is limited here to set (`P`), query (`p`) and stop (`S`).
 
 The caller provides a function from `CapturePlan` to one azimuth/elevation
-pair in degrees. Preparation compares the readback at 0.1° resolution.
-A failed prepare refuses the capture. Release logs any unconfirmed stop.
+pair in degrees. Preparation sends the target at 0.1° resolution and accepts a
+readback within 0.05° of it, so a rotctld that prints more digits still agrees.
+A failed prepare refuses the capture, and so does any error the caller's
+function raises. Release logs any unconfirmed stop.
 Each exchange has a one-second deadline. The adapter has no station setting
 or default port. The fixed antenna keeps `NullRotator`. Continuous tracking
 needs a pointing source and measured slew times first (D-066, D-126).

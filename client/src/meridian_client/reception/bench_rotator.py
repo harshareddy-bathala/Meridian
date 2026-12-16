@@ -23,6 +23,10 @@ _MAX_LINE_BYTES = 32
 _FULL_TURN_DEG = 360
 _ZENITH_DEG = 90
 _TIMEOUT_S = 1.0
+_READBACK_TOLERANCE_DEG = 0.05
+"""Half of EasyComm II's tenth of a degree. rotctld stores the angle as a float
+and prints it with ``%.2f`` today; a build that prints more digits must not turn
+a correct readback into a refusal."""
 
 
 def _line(peer: socket.socket, deadline: float) -> bytes:
@@ -66,7 +70,8 @@ class BenchRotator:
 
     Args:
         pointing: A local lookup of (azimuth_deg, elevation_deg) for the plan.
-            Raise ValueError if there is no position for this plan.
+            Raise ValueError if there is no position for this plan. Anything
+            it raises refuses the capture.
         port: The dedicated loopback rotctld port. No live station default.
     """
 
@@ -87,8 +92,15 @@ class BenchRotator:
             message = "simulated rotator is still in use"
             raise CaptureRefusedError(message)
         try:
-            self._point(*self._pointing(plan))
-        except (OSError, ValueError, OverflowError) as exc:
+            position = self._pointing(plan)
+        except Exception as exc:
+            # The lookup is the caller's code. Whatever it raises, the capture
+            # is refused and the station goes on: a bug in it is not a crash.
+            message = f"no simulated position for this capture ({exc!r})"
+            raise CaptureRefusedError(message) from exc
+        try:
+            self._point(*position)
+        except (OSError, ValueError, OverflowError, TypeError) as exc:
             self.release()
             message = f"simulated rotator unavailable ({exc})"
             raise CaptureRefusedError(message) from exc
@@ -104,7 +116,11 @@ class BenchRotator:
         )
         command = f"P {target[0]:.1f} {target[1]:.1f}\n"
         _acknowledge(self._peer, command.encode("ascii"))
-        if _read_position(self._peer) != target:
+        az_read, el_read = _read_position(self._peer)
+        if not (
+            abs(az_read - target[0]) <= _READBACK_TOLERANCE_DEG
+            and abs(el_read - target[1]) <= _READBACK_TOLERANCE_DEG
+        ):
             message = "simulated position readback disagrees"
             raise ValueError(message)
 

@@ -135,7 +135,7 @@ meridian/
 ├── tests/                unit, integration, msp_conformance, e2e
 ├── site/                 the static public website
 ├── deploy/               compose, migrations, the front, Prometheus rules, Grafana, backup and drill tools
-├── firmware/             (planned) Arduino rotator controller
+├── firmware/             Arduino rotator controller: a bench proposal, no motor output (D-401)
 ├── dashboard/            web front end, served by the platform
 ├── ingest/               distribution: meridian-ingest
 │   └── src/meridian_ingest/     external archive adapters, raw store, loader
