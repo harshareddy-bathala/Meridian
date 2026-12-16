@@ -188,7 +188,8 @@ td {
   outline-offset: 2px;
 }
 
-/* MapLibre's popup takes the page's ground and ink, in both themes. */
+/* MapLibre's popup takes the page's ground and ink, in both themes. Its credit
+   keeps MapLibre's own light pill, whose icon is drawn dark: legible on both. */
 .meridian-map .maplibregl-popup-content {
   background: var(--bg);
   color: var(--ink);

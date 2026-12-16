@@ -3,8 +3,8 @@
 //
 // The position is the public one, already coarsened by the API; nothing here
 // sharpens it. Simulated stations carry `simulated` into every feature, so the
-// style can draw them hollow and dashed, as the list and the old map did, and
-// the tooltip says so in words (rule 5).
+// style can draw them hollow, as the list does, and the tooltip says so in
+// words (rule 5).
 
 import type { Feature, FeatureCollection, Point, Polygon } from "geojson";
 

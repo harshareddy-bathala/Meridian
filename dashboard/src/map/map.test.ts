@@ -100,7 +100,7 @@ describe("the map's style", () => {
     expect(text).toContain(EARTH_TILES);
   });
 
-  it("draws the ground, the Earth, the graticule, the rings and the stations, in that order", () => {
+  it("draws the ground, the Earth, the graticule, the rings, the halos and the stations, in order", () => {
     const style = buildStyle(COLOURS, "mercator", data, true);
     expect(style.layers.map((layer) => layer.id)).toEqual([
       "ground",
@@ -108,6 +108,7 @@ describe("the map's style", () => {
       "graticule",
       "station-rings",
       "station-ring-edges",
+      "station-halos",
       "stations",
     ]);
     expect(style.projection).toEqual({ type: "mercator" });

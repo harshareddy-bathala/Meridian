@@ -5,7 +5,8 @@
 // Layers, bottom to top: the page's ground, the Earth (NASA's Blue Marble, cut
 // into tiles under /assets/earth/ and served with the dashboard), the
 // graticule, each station's precision ring, and the stations. A station is a
-// circle, solid when physical and hollow when simulated (rule 5); its colour
+// circle on a halo, solid when physical and hollow when simulated (rule 5),
+// which survives greyscale, and its tooltip says it in words; its colour
 // is its liveness, from the same tokens the list uses, so the two never
 // disagree about what a colour means.
 
@@ -57,7 +58,7 @@ function livenessColour(colours: MapColours): ExpressionSpecification {
   ];
 }
 
-/** Each station's precision ring, then the station itself. */
+/** Each station's precision ring, its halo, then the station itself. */
 function stationLayers(colours: MapColours): LayerSpecification[] {
   const colour = livenessColour(colours);
   return [
@@ -67,6 +68,15 @@ function stationLayers(colours: MapColours): LayerSpecification[] {
       type: "line",
       source: "rings",
       paint: { "line-color": colour, "line-width": 1, "line-dasharray": [2, 2] },
+    },
+    {
+      // A disc of the page's ground under each station, so a marker reads over
+      // desert, forest and ocean alike, in either theme: light under the light
+      // theme's dark markers, dark under the dark theme's light ones.
+      id: "station-halos",
+      type: "circle",
+      source: "stations",
+      paint: { "circle-radius": 10, "circle-color": colours.ground, "circle-opacity": 0.85 },
     },
     {
       id: "stations",
