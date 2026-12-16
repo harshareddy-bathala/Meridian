@@ -8130,7 +8130,7 @@ Stage 38's gallery has a first section, *Received by Meridian*, that says in wor
 
 ## D-408 — The dashboard's maps move to MapLibre GL, drawing an Earth this origin serves
 
-**2026-12-16 · proposed** · *`dashboard/src/map/{MeridianMap.tsx,mapEngine.ts,mapStyle.ts,stationFeatures.ts,geometry.ts,webgl.ts}`; `dashboard/public/assets/{earth,earth-night}/`; `deploy/tools/make_earth_tiles.py`; `platform/src/meridian/api/security_headers.py`; `tests/msp_conformance/test_security_headers.py`; `tests/unit/test_earth_tiles.py`; `ATTRIBUTION.md`. Part 2 of the dashboard and site redesign on the board. Refines D-092 and D-208; applies D-082 and the independence test.*
+**2026-12-16 · proposed** · *`dashboard/src/map/{MeridianMap.tsx,mapEngine.ts,mapStyle.ts,basemap.ts,stationFeatures.ts,geometry.ts,webgl.ts}`; `dashboard/public/assets/{earth,earth-night}/`; `deploy/tools/{make_earth_tiles,fetch_basemap}.py`; `platform/src/meridian/api/{security_headers,basemap,app}.py`; `deploy/{docker-compose.yml,.env.example,front/nginx.conf}`; `tests/msp_conformance/test_{security_headers,basemap_serving}.py`; `tests/unit/test_{earth_tiles,fetch_basemap}.py`; `docs/OPERATIONS.md` § The map's basemap; `ATTRIBUTION.md`. Part 2 of the dashboard and site redesign on the board. Refines D-092 and D-208; applies D-082 and the independence test.*
 
 The dashboard draws four maps with Leaflet, flat, over OpenStreetMap's tile server (D-092). The redesign wants a globe for the live view and a better flat map everywhere else, from one engine, so that a station, a track or an area is drawn the same way on every page. This entry is the foundation the views then move onto: the engine, the Earth under it, and what the content-security policy has to allow for it. The views move in parts 3 and 5 (D-409, D-412).
 
@@ -8144,13 +8144,16 @@ The dashboard draws four maps with Leaflet, flat, over OpenStreetMap's tile serv
 - **Without WebGL the map says so** and the view's own list, which every map view has, carries the facts. A missing Earth tile is a gap in the picture, not a failed map.
 - **The tile server goes with Leaflet, not before.** `MAP_TILE_ORIGIN` stays in the policy until the last Leaflet map is removed (D-412); taking it out first would leave every view that has not moved yet on a bare graticule.
 
-**Not yet.** A vector basemap (coastlines, borders and names at regional zoom, from a pinned Protomaps extract, with self-hosted glyphs) was planned for this part. Making the extract needs the `pmtiles` tool, which is not installed here; it follows on this branch or its own once it is. Until then the Earth tiles and the graticule are the whole base, which D-092 designed the map to survive on.
+- **Borders and place names from a basemap each host installs.** `deploy/tools/fetch_basemap.py` writes a Protomaps extract of OpenStreetMap to zoom 6 (45 MB; vector tiles stay sharp past their last zoom) and the Noto Sans fonts its labels need (18 MB) into `data/basemap/`, each pinned by SHA-256, the pmtiles tool that cuts the extract included. The same build and zoom cut the same bytes, which is what makes the pin possible. The api serves it at `/basemap/` only once the tool's manifest is there; the front forwards it and keeps no copy, since the map reads the one file by byte ranges. Over the imagery only borders and names are drawn: light names on a dark halo and pale borders, the same in both themes because the Earth under them is, and no layer that needs an icon, so no sprite is served. The OpenStreetMap credit is a constant in the dashboard, not text from the manifest, because MapLibre renders a credit as HTML. With no basemap the map is the Earth and the graticule, and says nothing is missing.
+- **Protomaps keeps about two months of builds.** Once the pinned build is gone a fresh install takes `--world <file>`, a kept copy checked against the same hash; moving to a newer build is a change to three pins.
 
 *Rejected: keeping Leaflet and adding a globe beside it.* Two engines would draw every layer twice, and the globe and the flat map would disagree about the same station.
 
 *Rejected: a canvas globe of our own in the dashboard.* The site keeps one (D-349), where no bundler is allowed; in the dashboard a maintained engine gives the globe, the flat map, picking, labels and accessibility hooks for one dependency.
 
-*Rejected: tiles from a third-party server, NASA's included.* The map would stop drawing the Earth when that server did, and NASA's image server did not answer while these were made.
+*Rejected: tiles from a third-party server, NASA's or Protomaps' included.* The map would stop drawing when that server did, and NASA's image server did not answer while these were made.
+
+*Rejected: committing the basemap.* 63 MB of binary would weigh on every clone for ever, and a newer build would add as much again. Pinned and installed per host, it is the same bytes everywhere without being history.
 
 ---
 
@@ -8582,7 +8585,7 @@ All four questions carried from `MSP-SPEC.md` §9 are now resolved.
 | D-401 simulated rotator bench | `firmware/`, `ATTRIBUTION.md`, `client/src/meridian_client/reception/bench_rotator.py`, `tests/unit/test_{bench_rotator,reception_surface}.py` |
 | D-402 fixed station bench proposals | `hardware/`, `ATTRIBUTION.md` |
 | D-406 a received picture published as its own class, one scene per area, with its reception | `ingest/src/meridian_ingest/imagery/{model_checks,model_manifest,model_reception,sources,caption_received,received,publish}.py`; `platform/src/meridian/api/public/models/imagery.py`; `tests/unit/{test_imagery_endpoint_models,test_imagery_received}.py`; `dashboard/src/{imageryReception.ts,SceneReception.tsx,Imagery.tsx}` |
-| D-408 the dashboard's maps on MapLibre GL, over an Earth this origin serves | `dashboard/src/map/`; `dashboard/public/assets/{earth,earth-night}/`; `deploy/tools/make_earth_tiles.py`; `platform/src/meridian/api/security_headers.py`; `tests/{msp_conformance/test_security_headers,unit/test_earth_tiles}.py`; `ATTRIBUTION.md` |
+| D-408 the dashboard's maps on MapLibre GL, over an Earth this origin serves, with a pinned basemap | `dashboard/src/map/`; `dashboard/{public/assets/{earth,earth-night}/,vite.config.ts}`; `deploy/tools/{make_earth_tiles,fetch_basemap}.py`; `platform/src/meridian/api/{security_headers,basemap,app}.py`; `deploy/{docker-compose.yml,.env.example,front/nginx.conf}`; `tests/msp_conformance/test_{security_headers,basemap_serving}.py`; `tests/unit/test_{earth_tiles,fetch_basemap}.py`; `docs/OPERATIONS.md`; `ATTRIBUTION.md` |
 
 **On the joint review.** `MSP-SPEC.md` required a joint review by all three team members before Phase 1 implementation began. That review did not take place as a meeting. D-012 through D-022 were written instead: every gap the review would have been convened to find is recorded above with its reasoning and its rejected alternative, and the specification is frozen at 0.1 by that written record.
 
