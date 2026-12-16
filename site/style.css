@@ -51,6 +51,8 @@
   --sans: "IBM Plex Sans", system-ui, sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, monospace;
 
+  --masthead-inset: clamp(1rem, 3.5svh, 2.5rem);
+  --masthead-compact: clamp(0.75rem, 2svh, 1.5rem);
   --pad: clamp(1.5rem, 4vw, 4rem);
 
   /* Content reveal. SETTLE_MS in globe.js must match --reveal-at.
@@ -301,6 +303,7 @@ body {
   min-height: 100vh;
   min-height: 100svh;
   padding: var(--pad);
+  padding-top: var(--masthead-inset);
   display: grid;
   /* minmax(0, 1fr) rather than the implicit auto column. An auto track is
      sized from its items' max-content contribution, so a wide unbreakable run
@@ -320,7 +323,7 @@ body {
 :root[data-intro] .lede { font-size: min(var(--step-3), 6.6svh); max-width: 19ch; }
 :root[data-intro] .page {
   gap: clamp(1.25rem, 4svh, 3.5rem);
-  padding-block: clamp(1rem, 3.5svh, 2.5rem);
+  padding-bottom: var(--masthead-inset);
 }
 :root[data-intro] .content { gap: clamp(1rem, 2.6svh, 1.75rem); }
 
@@ -1961,6 +1964,7 @@ body {
   .prose table { min-width: 20rem; }
 
   /* Both rows are already 44 px targets; the space between them was spare. */
+  .page { --masthead-inset: var(--masthead-compact); }
   .masthead { row-gap: 0.25rem; padding-bottom: 0.5rem; }
 
   /* A phone's visible height is shorter than its screen: Safari with its bars
@@ -1969,7 +1973,7 @@ body {
      under 17 px, and a screen too short even for that scrolls (D-345). */
   :root[data-intro] .lede { font-size: min(var(--step-3), 5svh); }
   :root[data-intro] .body { font-size: max(1.0625rem, min(var(--step-1), 2.7svh)); }
-  :root[data-intro] .page { gap: clamp(1rem, 2.6svh, 2rem); padding-block: clamp(0.75rem, 2svh, 1.5rem); }
+  :root[data-intro] .page { gap: clamp(1rem, 2.6svh, 2rem); }
   :root[data-intro] .content { gap: clamp(0.75rem, 2svh, 1.5rem); }
   /* Narrower pills, so the two actions share one row down to 360 px. */
   .cta { padding: 0 1.125rem; }
