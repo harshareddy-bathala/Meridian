@@ -31,8 +31,11 @@ export interface MapColours {
 /** Where the dashboard's Earth tiles are served: the /assets mount (D-081). */
 export const EARTH_TILES = "/assets/earth/{z}/{x}/{y}.jpg";
 
-/** The deepest Earth zoom cut; MapLibre stretches it beyond. */
-export const EARTH_MAX_ZOOM = 3;
+/** The Earth at night, cut beside the day: part of the globe's day and night (D-409). */
+export const EARTH_NIGHT_TILES = "/assets/earth-night/{z}/{x}/{y}.jpg";
+
+/** The deepest Earth zoom deploy/tools/make_earth_tiles.py cuts; MapLibre stretches it beyond. */
+export const EARTH_MAX_ZOOM = 4;
 
 export const EARTH_ATTRIBUTION = "Earth: NASA Blue Marble";
 
