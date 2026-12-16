@@ -75,6 +75,7 @@ a { color: inherit; text-underline-offset: 0.2em; }
 }
 
 table {
+  font-variant-numeric: tabular-nums;
   border-collapse: collapse;
   width: 100%;
 }
@@ -89,7 +90,7 @@ th,
 td {
   text-align: start;
   vertical-align: top;
-  padding: 0.5rem 0.75rem 0.5rem 0;
+  padding: var(--space-3);
   border-bottom: 1px solid var(--rule);
 }
 
@@ -245,7 +246,16 @@ td {
   cursor: pointer;
 }
 
-tr.selected {
+thead th {
+  color: var(--ink-dim);
+  background: var(--surface);
+  font-size: var(--step--1);
+  font-weight: 500;
+}
+
+tr.selected th:first-child { box-shadow: inset 3px 0 var(--ink); }
+
+tbody tr:focus-within, tbody tr:hover, tr.selected {
   background: var(--surface);
 }
 
@@ -358,6 +368,20 @@ tr.selected {
   color: var(--snapshot);
 }
 
+h2 {
+  font-size: var(--step-2);
+  line-height: 1.2;
+  letter-spacing: -0.035em;
+  margin: 0 0 var(--space-5);
+}
+
+h3 { font-size: var(--step-1); letter-spacing: -0.02em; }
+main { overflow-wrap: anywhere; }
+main [role="alert"] { font-weight: 500; }
+main [role="alert"]:not(.snapshot-note) { color: var(--warning); }
+main :is(button, input, select) { max-width: 100%; box-sizing: border-box; }
+button:not(:disabled), summary { cursor: pointer; }
+
 .view h3 {
   margin-block: var(--space-5) var(--space-2);
 }
@@ -369,9 +393,19 @@ tr.selected {
 }
 
 .figure {
+  min-width: 0;
   background: var(--surface);
-  border: 1px solid var(--rule);
-  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-1);
+  padding: var(--space-4);
+}
+
+.figure > :first-child { margin-top: 0; }
+.figure > :last-child { margin-bottom: 0; }
+.figure h3 { font-size: var(--step-0); }
+.figure dl { font-variant-numeric: tabular-nums; }
+.figure dd + dt {
+  border-top: 1px solid var(--rule);
+  padding-top: var(--space-2);
 }
 
 .figure dt {
@@ -392,7 +426,13 @@ tr.selected {
   font-weight: 500;
 }
 
-.picker select {
+.picker select, main select {
+  min-height: var(--target);
+  padding: var(--space-2);
+  border-radius: var(--radius-1);
+  background: var(--bg);
+  color: var(--ink);
+  border: 1px solid var(--ink-dim);
   max-width: 100%;
   font: inherit;
 }
@@ -696,6 +736,9 @@ tr.selected {
 /* The station planner's place (D-370). Two numbers and a button, each a
    target a thumb can hit (WCAG 2.5.8), wrapping to one a line on a phone. */
 .plan-form {
+  border-block: 1px solid var(--rule);
+  padding-block: var(--space-5);
+  margin-block: var(--space-5);
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-3);
@@ -705,6 +748,7 @@ tr.selected {
 .plan-form label {
   display: grid;
   gap: var(--space-1);
+  min-width: 0;
   flex: 1 1 12rem;
 }
 
@@ -718,6 +762,7 @@ tr.selected {
 }
 
 .plan-form input {
+  min-width: 0;
   background: var(--bg);
   color: var(--ink);
 }
@@ -728,6 +773,8 @@ tr.selected {
   font-weight: 600;
   cursor: pointer;
 }
+
+.plan-form button:hover { background: var(--ink-dim); }
 
 .plan-form input:focus-visible,
 .plan-form button:focus-visible {
@@ -749,7 +796,7 @@ tr.selected {
 /* Imagery (D-377): the gallery's cards, and one scene's viewer. */
 .scene-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
   gap: var(--space-4);
   list-style: none;
   margin: 0 0 var(--space-5);
