@@ -100,17 +100,30 @@ function useLive() {
 
 type LiveReads = ReturnType<typeof useLive>;
 
+// Freeze positions when a refresh fails. A snapshot without a timestamp
+// cannot tell us where to draw a satellite.
+function mapSatellites(tracks: LiveReads["tracks"], now: Date) {
+  const time = tracks.snapshot ? tracks.snapshot.takenAt : tracks.error ? tracks.fetchedAt : now;
+  return {
+    tracks: time && tracks.value ? tracks.value.satellites : EMPTY_TRACKS,
+    nowMs: time?.getTime() ?? 0,
+  };
+}
+
+function PassTiming({ live, now }: { live: LiveReads; now: Date }) {
+  if (live.passes.error || live.snapshot) {
+    return <p className="dim">Current and next passes are unavailable until live updates resume.</p>;
+  }
+  if (live.passes.value === null) return <p className="dim">Loading the schedule…</p>;
+  return <Overhead passes={live.passes.value} now={now} names={live.names} />;
+}
+
 function NowSection({ live, now, go }: { live: LiveReads; now: Date; go: Go }) {
   const stations = live.directory.stations;
-  const tracks = live.tracks;
-  const orbitTime = tracks.snapshot ? tracks.snapshot.takenAt : tracks.error ? tracks.fetchedAt : now;
+  const satellites = mapSatellites(live.tracks, now);
   return (
     <>
-      {live.passes.error || live.passes.snapshot ? (
-        <p className="dim">Current and next passes are unavailable until the schedule refreshes.</p>
-      ) : live.passes.value !== null ? (
-        <Overhead passes={live.passes.value} now={now} names={live.names} />
-      ) : <p className="dim">Loading the schedule…</p>}
+      <PassTiming live={live} now={now} />
       {stations !== null && (
         <StationMap
           stations={stations}
@@ -119,10 +132,7 @@ function NowSection({ live, now, go }: { live: LiveReads; now: Date; go: Go }) {
           }}
           // Always given, empty until the tracks load, so the map fits the world
           // from its first draw rather than the stations.
-          satellites={{
-            tracks: orbitTime && tracks.value ? tracks.value.satellites : EMPTY_TRACKS,
-            nowMs: orbitTime?.getTime() ?? 0,
-          }}
+          satellites={satellites}
         />
       )}
       <div className="figures network-summary">

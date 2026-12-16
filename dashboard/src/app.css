@@ -75,6 +75,7 @@ a { color: inherit; text-underline-offset: 0.2em; }
 }
 
 table {
+  overflow-wrap: normal;
   font-variant-numeric: tabular-nums;
   border-collapse: collapse;
   width: 100%;
@@ -975,4 +976,15 @@ button:not(:disabled), summary { cursor: pointer; }
 
 @media (min-width: 64rem) {
   .network-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+/* Keep attribution readable against both the map and the offline grid. */
+.leaflet-container .leaflet-control-attribution {
+  background: var(--bg);
+  color: var(--ink-dim);
+}
+
+.leaflet-container .leaflet-control-attribution a {
+  color: var(--ink);
+  text-decoration: underline;
 }
