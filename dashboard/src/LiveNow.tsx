@@ -38,11 +38,12 @@ export function Overhead({ passes, now, names }: PassesProps) {
         {under.length === 0 ? (
           <p>No scheduled pass is under way.</p>
         ) : (
-          <ul className="under-way">
+          <ul className="under-way" aria-label="Passes in progress" tabIndex={0}>
             {under.map((one) => (
               <li key={one.assignmentId}>
-                <span className="mono">{one.satelliteId}</span> over {stationName(names, one.stationId)}, ends{" "}
-                {formatCountdown(Date.parse(one.endAt) - nowMs)} {one.simulated && <SimBadge />}
+                <span className="mono">{one.satelliteId}</span> over {stationName(names, one.stationId)}{" "}
+                {one.simulated && <SimBadge />}
+                <strong className="countdown">Ends {formatCountdown(Date.parse(one.endAt) - nowMs)}</strong>
               </li>
             ))}
           </ul>
@@ -54,8 +55,9 @@ export function Overhead({ passes, now, names }: PassesProps) {
           <p className="dim">No later pass is scheduled yet.</p>
         ) : (
           <p>
-            <span className="mono">{next.satelliteId}</span> over {stationName(names, next.stationId)},{" "}
-            <strong>{formatCountdown(Date.parse(next.startAt) - nowMs)}</strong> {next.simulated && <SimBadge />}
+            <span className="mono">{next.satelliteId}</span> over {stationName(names, next.stationId)}{" "}
+            {next.simulated && <SimBadge />}
+            <strong className="countdown">Starts {formatCountdown(Date.parse(next.startAt) - nowMs)}</strong>
           </p>
         )}
       </div>

@@ -962,20 +962,44 @@ button:not(:disabled), summary { cursor: pointer; }
 
 .overhead p:last-child, .under-way { margin: 0; }
 .under-way { list-style: none; padding: 0; max-height: 8rem; overflow-y: auto; }
+.countdown { display: block; font-weight: 500; }
 .under-way li + li { margin-top: var(--space-2); }
 
+.station-map-canvas[data-tiles="loaded"] .graticule { stroke-opacity: 0.25; }
 .station-map-canvas { border-radius: var(--radius-2); }
 .station-map figcaption { margin-top: var(--space-2); font-size: var(--step--1); }
 
 @media (max-width: 39.9375rem) {
+  .plan-form label, .plan-form button { flex-basis: 100%; }
   .overhead { grid-template-columns: 1fr; gap: var(--space-3); }
   .overhead > div + div { padding: 0; border: 0; }
   .overhead .pass-label { margin-bottom: var(--space-1); }
   .station-map-canvas { height: clamp(16rem, 40svh, 22rem); }
 }
 
+@media (max-width: 63.9375rem) {
+  .pass-summary .figure { margin-bottom: var(--space-4); }
+}
+
 @media (min-width: 64rem) {
-  .network-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .live-network {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(15rem, 29%);
+    gap: var(--space-4);
+    margin-bottom: var(--space-4);
+  }
+  .live-network .station-map { grid-area: 1 / 1; margin: 0; }
+  .live-network .station-map-canvas { height: clamp(25rem, 36vw, 33rem); }
+  .pass-summary { grid-area: 1 / 2; display: flex; flex-direction: column; }
+  .pass-summary .overhead { flex: 1; }
+  .countdown { margin-top: var(--space-2); font-size: var(--step-0); }
+  .overhead { grid-template-columns: 1fr; padding: 0; border: 0; }
+  .overhead > div {
+    padding: var(--space-4);
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-1);
+  }
+  .overhead > div + div { border-inline-start: 1px solid var(--rule); }
 }
 
 /* Keep attribution readable against both the map and the offline grid. */

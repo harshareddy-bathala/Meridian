@@ -123,23 +123,27 @@ function NowSection({ live, now, go }: { live: LiveReads; now: Date; go: Go }) {
   const satellites = mapSatellites(live.tracks, now);
   return (
     <>
-      <PassTiming live={live} now={now} />
-      {stations !== null && (
-        <StationMap
-          stations={stations}
-          onSelect={(stationId) => {
-            go({ view: "stations", stationId });
-          }}
-          // Always given, empty until the tracks load, so the map fits the world
-          // from its first draw rather than the stations.
-          satellites={satellites}
-        />
-      )}
-      <div className="figures network-summary">
-        <div className="figure">
-          <h3>Stations</h3>
-          {stations === null ? <p className="dim">Loading the station directory…</p> : <Fleet stations={stations} />}
+      <div className="live-network">
+        <div className="pass-summary">
+          <PassTiming live={live} now={now} />
+          <div className="figure">
+            <h3><a href="#/stations">Stations</a></h3>
+            {stations === null ? <p className="dim">Loading the station directory…</p> : <Fleet stations={stations} />}
+          </div>
         </div>
+        {stations !== null && (
+          <StationMap
+            stations={stations}
+            onSelect={(stationId) => {
+              go({ view: "stations", stationId });
+            }}
+            // Always given, empty until the tracks load, so the map fits the world
+            // from its first draw rather than the stations.
+            satellites={satellites}
+          />
+        )}
+      </div>
+      <div className="figures">
         <div className="figure">
           <h3>Orbits</h3>
           {live.tracks.value !== null && <Orbits tracks={live.tracks.value} />}
