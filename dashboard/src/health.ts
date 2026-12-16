@@ -3,7 +3,7 @@
 // The body arrives as `unknown`, and a dashboard that trusts a cast shows
 // `undefined` the day the shape changes instead of saying the shape changed.
 
-import { REQUEST_TIMEOUT_MS } from "./snapshot";
+import type { Fetcher } from "./api";
 
 export interface PlatformHealth {
   status: string;
@@ -21,11 +21,10 @@ function isPlatformHealth(body: unknown): body is PlatformHealth {
   );
 }
 
-export async function fetchPlatformHealth(signal: AbortSignal): Promise<PlatformHealth> {
-  const timed = AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]);
+export async function fetchPlatformHealth(fetcher: Fetcher, signal: AbortSignal): Promise<PlatformHealth> {
   // 503 is a real answer here — "degraded", database unreachable — so the body
   // is read whatever the status, and only an unexpected shape is an error.
-  const response = await fetch("/healthz", { signal: timed });
+  const response = await fetcher("/healthz", { signal });
   let body: unknown;
   try {
     body = await response.json();

@@ -1,6 +1,7 @@
-import { useEffect, useState, type ReactElement } from "react";
+import { useEffect, useRef, type ReactElement } from "react";
 
-import { fetchPlatformHealth, type PlatformHealth } from "./health";
+import { usePolled } from "./usePolled";
+import { fetchPlatformHealth } from "./health";
 import { Kiosk } from "./Kiosk";
 import { AreasView } from "./Areas";
 import { ChangesView } from "./Changes";
@@ -23,45 +24,21 @@ import { useRoute } from "./useRoute";
 import { useStations } from "./useStations";
 import { WaysIn } from "./WaysIn";
 
-type Load =
-  | { kind: "loading" }
-  | { kind: "loaded"; health: PlatformHealth }
-  | { kind: "failed"; reason: string };
-
-function usePlatformHealth(): Load {
-  const [load, setLoad] = useState<Load>({ kind: "loading" });
-  useEffect(() => {
-    const controller = new AbortController();
-    fetchPlatformHealth(controller.signal)
-      .then((health) => {
-        setLoad({ kind: "loaded", health });
-      })
-      .catch((error: unknown) => {
-        if (!controller.signal.aborted) {
-          setLoad({ kind: "failed", reason: error instanceof Error ? error.message : String(error) });
-        }
-      });
-    return () => {
-      controller.abort();
-    };
-  }, []);
-  return load;
-}
-
-function PlatformStatus({ load }: { load: Load }) {
-  switch (load.kind) {
-    case "loading":
-      return <p className="dim">Contacting the platform…</p>;
-    case "failed":
-      return <p role="alert">The platform could not be reached: {load.reason}</p>;
-    case "loaded":
-      return (
-        <p className="dim">
-          Platform {load.health.status} · version {load.health.version} · database{" "}
-          {load.health.database}
-        </p>
-      );
+function PlatformStatus() {
+  const { value, error, snapshot } = usePolled("health", fetchPlatformHealth);
+  if (error !== null || snapshot !== null) {
+    return <p role="alert">Platform status unknown · {error ?? "Snapshot only"}</p>;
   }
+  if (!value) return <p className="dim">Contacting the platform…</p>;
+  return (
+    <p className="status">
+      <span className={value.status === "ok" ? "liveness liveness-online" : "badge-warning"}>
+        Platform {value.status}
+      </span>
+      <span>Database {value.database}</span>
+      <span>v{value.version}</span>
+    </p>
+  );
 }
 
 function Stations({ selectedId, go }: { selectedId: string | null; go: (route: Route) => void }) {
@@ -130,17 +107,49 @@ function View({ route, go }: { route: Route; go: Go }) {
 }
 
 export function App() {
-  const load = usePlatformHealth();
   const [route, go] = useRoute();
+  const content = useRef<HTMLElement>(null);
+  const previous = useRef(route.view);
+  useEffect(() => {
+    if (previous.current !== route.view) {
+      previous.current = route.view;
+      content.current?.focus({ preventScroll: true });
+      window.scrollTo(0, 0);
+    }
+  }, [route.view]);
+
+  if (route.view === "kiosk") {
+    return (
+      <main className="kiosk-main" tabIndex={-1} ref={content}>
+        <a href="#/live">Exit kiosk</a>
+        <h1 className="visually-hidden">Meridian</h1>
+        <Kiosk go={go} />
+      </main>
+    );
+  }
   return (
-    <main className={route.view === "kiosk" ? "kiosk-main" : undefined}>
-      <header>
-        <h1>Meridian</h1>
-        <PlatformStatus load={load} />
-        <Nav route={route} />
-        {route.view !== "kiosk" && <WaysIn />}
+    <div className="dashboard">
+      <a className="skip" href="#content" onClick={(event) => {
+        // The hash belongs to the router. Keep deep links intact when skipping.
+        event.preventDefault();
+        content.current?.focus();
+        content.current?.scrollIntoView();
+      }}>Skip to content</a>
+      <header className="masthead">
+        <h1>
+          <svg aria-hidden="true" viewBox="0 0 48 48" width="32" height="32" fill="none" stroke="currentColor" strokeWidth="3">
+            <circle cx="24" cy="24" r="21" />
+            <path d="M24 3a10 21 0 0 0 0 42" />
+          </svg>
+          Meridian
+        </h1>
+        <PlatformStatus />
       </header>
-      <View route={route} go={go} />
-    </main>
+      <Nav route={route} />
+      <main id="content" ref={content} tabIndex={-1}>
+        <View route={route} go={go} />
+        <WaysIn />
+      </main>
+    </div>
   );
 }

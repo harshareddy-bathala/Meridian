@@ -51,15 +51,15 @@
 }
 
 body {
+  margin: 0;
+  line-height: 1.5;
   background: var(--bg);
   color: var(--ink);
 }
 
-main {
-  max-width: 72rem;
-  margin: 0 auto;
-  padding-inline: 1rem;
-}
+main:focus { outline: none; }
+a { color: inherit; text-underline-offset: 0.2em; }
+:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 
 .dim {
   color: var(--muted);
@@ -358,26 +358,6 @@ tr.selected {
   color: var(--snapshot);
 }
 
-/* The views (Stage 35). Each is one section; the nav says which is open in
-   words as well as weight, through aria-current. */
-.nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-4);
-  list-style: none;
-  padding: 0;
-  margin: var(--space-3) 0 var(--space-4);
-}
-
-.nav a {
-  color: var(--ink);
-}
-
-.nav a[aria-current="page"] {
-  font-weight: 600;
-  text-decoration-thickness: 2px;
-}
-
 .view h3 {
   margin-block: var(--space-5) var(--space-2);
 }
@@ -499,10 +479,6 @@ tr.selected {
 }
 
 @media (max-width: 40rem) {
-  main {
-    padding-inline: var(--space-3);
-  }
-
   .timeline-pass text {
     font-size: 22px;
   }
