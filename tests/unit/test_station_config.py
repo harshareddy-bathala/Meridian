@@ -146,7 +146,7 @@ def test_paths_are_resolved_against_the_configuration_file(tmp_path: Path) -> No
         ("[policy]\nthreshold = 3\n", "unknown policy key: threshold"),
         ("[disk]\nreserve = 1\n", "unknown disk key: reserve"),
         ("[retention]\nkeep = true\n", "unknown retention key: keep"),
-        ("[receiver]\nkind = 'sdr'\n", "no physical receiver adapter ships yet"),
+        ("[receiver]\nkind = 'sdr'\n", "receiver.kind must be one of"),
         ("[receiver]\nkind = 'replay'\n", "no recordings are named"),
         ("[receiver]\nsample_rate_hz = 0\n", "positive whole number"),
         ("[receiver]\nsample_rate_hz = true\n", "positive whole number"),

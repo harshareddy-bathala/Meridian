@@ -28,6 +28,7 @@ from meridian_client.reception.reception_executor import (
     ReceptionExecutor,
     ReceptionSetup,
 )
+from meridian_client.reception.rtl_sdr import RtlSdrReceiver
 from meridian_client.reception.subprocess_decoder import SubprocessDecoder
 from meridian_client.reception.synthetic_receivers import (
     FileReplayReceiver,
@@ -54,10 +55,11 @@ def build_receiver(config: StationConfig, clocks: StationClocks) -> Receiver:
         clocks: Where the receiver reads "now".
 
     Returns:
-        A simulated receiver, or one replaying the recordings the configuration
-        named. Neither hears the sky, and the executor is what refuses that
-        pairing for a station that is not simulated (D-125).
+        The physical, replay or simulated receiver. Only the physical
+        receiver can work for a measured station (D-125).
     """
+    if config.receiver.kind == "rtl_sdr":
+        return RtlSdrReceiver(clocks, sample_rate_hz=config.receiver.sample_rate_hz)
     if config.receiver.kind == "replay":
         return FileReplayReceiver(config.receiver.recordings, clocks)
     return SimulatedReceiver(clocks, sample_rate_hz=config.receiver.sample_rate_hz)

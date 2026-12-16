@@ -7930,6 +7930,80 @@ Stage 40 places a received LRPT image on the ground: control points from the pas
 
 ---
 
+## D-395 — A physical receiver confirms tuning and sample flow before listening
+
+**2026-12-15 · proposed** · *Stage 40. Extends D-120, D-123, D-124 and D-127.*
+
+The station can select `receiver.kind = "rtl_sdr"`. The assignment sets the
+frequency. The default rate is 1,024,000 complex samples per second, with
+automatic gain and two unsigned bytes per sample. The disk guard uses the
+configured rate and refuses an explicit estimate below the resulting write rate.
+A replay file cannot be configured on this receiver.
+
+The program writes directly to a new recording in the capture folder.
+A successful launch alone would allow a heartbeat to claim listening while
+the program was still opening the device, or after a failed tune. For this
+receiver, allow a bounded startup check of up to three seconds on the loop.
+Both the rate and frequency must be confirmed on stderr and samples must
+arrive. A missing confirmation refuses the pass. The operator can check the
+log against the installed program before commissioning.
+
+Each poll checks the process and recording. An exit, lost file, shrinkage
+or three seconds without growth observed across polls ends listening.
+SIGINT requests a clean stop. The receiver and decoder share bounded group
+cleanup. A forced stop or an incomplete I/Q pair marks the capture interrupted.
+The sample count comes from whole pairs on disk. D-122 still derives timing
+and the outcome. Normal interpreter exit also stops an active receiver and
+leaves the manifest for D-123 recovery.
+
+Tests use simulated samples and a stand-in process. The physical receiver
+still needs a recorded commissioning run with the installed rtl_sdr build.
+
+---
+
+## D-396 — SatDump runs on the recording and declares selected files
+
+**2026-12-15 · proposed** · *Stage 40. Extends D-124, D-128 and D-176.*
+
+Keep the live recording independent of demodulation. A slow decode can run
+alongside the next capture, and the same samples can be replayed after a crash
+or a change of decoder. The operator installs SatDump separately. The
+`meridian-satdump` wrapper starts its offline Meteor-M LRPT pipeline inside
+the decoder's process group, so the station timeout covers both programs.
+
+The operator lists the exact product kinds and paths to retain. The wrapper
+requires whole I/Q pairs, an empty output directory, a successful exit and
+every named file present, nonempty and inside that directory. Only then does
+it publish the report by rename. A catalogue can exist with no usable frames.
+Until a real pass validates a reader, omit counts, detection times and signal
+measurements. D-122 reports the pass as `aborted` and D-176 keeps its products.
+Tests use a simulated recording and stand-ins for both external programs.
+
+Offline replay resolves input paths before the decoder changes directory.
+Its capture folders and capped product store both belong to the replay.
+Reusing the live store here could evict a station's only copy of a product.
+A fresh workspace also prevents recovery from handing over an older replay.
+
+---
+
+## D-397 — The station service runs under its own account
+
+**2026-12-15 · proposed** · *Stage 40. Applies D-023, D-024, D-123 and D-127.*
+
+A station is installed independently of the platform. Its systemd unit uses
+the client alone in a virtual environment, a root-owned configuration file and
+a private state directory. A device rule grants the service account access to
+the receiver. The service needs no elevated capabilities and stops all child
+processes together. On the next start the manifests drive recovery.
+
+The service runs an already registered station. Exit 1 or 2 needs an operator
+to inspect the configuration or credentials. Retrying a revoked token or
+registering on every restart would hide that failure. Other failures trigger
+a restart after fifteen seconds. The commissioning example retains recordings
+for offline validation and uses D-396's catalogue as its only declared file.
+
+---
+
 ## D-400 — The seventy-two hour run moves from the Pi to a fresh arm64 cloud host, run once under a spending cap and then deleted
 
 **2026-12-15 · proposed, for the team to accept** · *`docs/OPERATIONS.md` § The 72-hour acceptance run; `deploy/cloud/aws/README.md` § A host for the 72-hour run, `deploy/cloud/aws/deadline-{trust,policy}.json`; `docs/ACCEPTANCE.md`; `docs/SCALE-AND-FAULTS.md` § The long run; `docs/SOFTWARE-IMPLEMENTATION-ROADMAP.md` Stage 41; `README.md`. Amends D-198 and D-257 on where the run is done; changes no code.*
@@ -8435,6 +8509,9 @@ All four questions carried from `MSP-SPEC.md` §9 are now resolved.
 | D-392 a declared product's bytes sent to the platform itself, by hash (MSP 0.4) | `platform/src/meridian/api/msp/products.py`; `platform/src/meridian/observations/received_products.py`; `platform/src/meridian/store/product_blobs.py`; `deploy/migrations/sql/0034_product_transfer.sql`; `tests/msp_conformance/test_products_endpoint.py`, `tests/unit/test_received_products.py` |
 | D-393 the client sends a product once acknowledged, one per tick, when told to | `client/src/meridian_client/product_uploads.py`; `client/src/meridian_client/station_loop.py`; `client/src/meridian_client/station_config.py`; `tests/unit/test_product_uploads.py` |
 | D-394 a received image placed from the orbit flown and nominal nadir; its error measured | `platform/src/meridian/orbit/scan_geometry.py`; `ingest/src/meridian_ingest/imagery/{coastline,swath}.py`; `tests/unit/{test_scan_geometry,test_imagery_coastline,test_imagery_swath}.py` |
+| D-395 physical RTL-SDR capture | `client/src/meridian_client/reception/{rtl_sdr,process_group,subprocess_decoder}.py`, `station_config.py`, `station_wiring.py`, `tests/unit/test_rtl_sdr.py` |
+| D-396 offline SatDump wrapper and replay isolation | `client/src/meridian_client/{satdump,replay}.py`, `client/pyproject.toml`, `tests/unit/{test_satdump,test_station_runners}.py`, `ATTRIBUTION.md` |
+| D-397 station service and commissioning | `deploy/station/{meridian-station.service,station.toml.example}`, `docs/OPERATIONS.md`, `tests/unit/test_rtl_sdr.py` |
 | D-406 a received picture published as its own class, one scene per area, with its reception | `ingest/src/meridian_ingest/imagery/{model_checks,model_manifest,model_reception,sources,caption_received,received,publish}.py`; `platform/src/meridian/api/public/models/imagery.py`; `tests/unit/{test_imagery_endpoint_models,test_imagery_received}.py`; `dashboard/src/{imageryReception.ts,SceneReception.tsx,Imagery.tsx}` |
 
 **On the joint review.** `MSP-SPEC.md` required a joint review by all three team members before Phase 1 implementation began. That review did not take place as a meeting. D-012 through D-022 were written instead: every gap the review would have been convened to find is recorded above with its reasoning and its rejected alternative, and the specification is frozen at 0.1 by that written record.
