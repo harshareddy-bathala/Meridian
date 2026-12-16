@@ -209,6 +209,7 @@ def test_a_report_naming_no_products_has_none() -> None:
         ({"kind": "", "path": "a.png"}, "lowercase token"),
         ({"kind": "x" * 33, "path": "a.png"}, "lowercase token"),
         ({"kind": "waterfall", "path": ""}, "relative path"),
+        ({"kind": "waterfall", "path": "a\0b"}, "relative path"),
         ({"kind": "waterfall", "path": "/etc/passwd"}, "stay inside"),
         ({"kind": "waterfall", "path": "../credentials.json"}, "stay inside"),
         ({"kind": "waterfall", "path": "a\\..\\b"}, "relative path"),

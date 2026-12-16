@@ -183,7 +183,10 @@ The platform's CLI is in the image, so `compose exec api meridian …` runs it a
 
 ## Station reception
 
-How a station is configured and run, what it does with an assignment, and what it leaves on its disk (D-120 to D-128). This is the software half: **no physical receiver adapter ships yet**, and nothing here has run against a real SDR or a real decoder. It runs today with the simulated and file-replay receivers.
+The station can simulate a pass, replay a file or capture from an RTL-SDR
+(D-120 to D-128, D-395 and D-396). **The hardware path has only been tested
+with simulated samples and stand-in executables.** Commission it on the station
+before drawing any conclusions about actual reception.
 
 ### Configuring a station
 
@@ -198,11 +201,15 @@ base_url = "https://dash.meridian.org.in"   # default http://localhost:8000
 state_dir = "/var/lib/meridian-station"     # default: "state" beside this file
 
 [receiver]
-kind = "simulated"        # or "replay"; no physical adapter ships yet (D-124)
+kind = "simulated"        # also "replay" or "rtl_sdr"
 sample_rate_hz = 1000     # the simulated receiver's rate
 
 [decoders.lrpt]           # one table per mode; a mode with none is not attempted
-argv = ["/usr/local/bin/meridian-satdump", "{recording}", "{report_path}"]
+argv = [
+  "meridian-satdump", "{recording}", "{report_path}",
+  "--output-dir", "{output_dir}", "--sample-rate-hz", "{sample_rate_hz}",
+  "--sample-format", "{sample_format}", "--product", "dataset", "dataset.json",
+]
 timeout_s = 900.0
 
 [policy]
@@ -241,7 +248,7 @@ field counts as measured, which refuses a synthetic receiver rather than
 admitting one.
 
 The state directory holds everything the station owns: `credentials.json`,
-`registration_key`, `held.json`, `outbox/` and `captures/`.
+`registration_key`, `held.json`, `outbox/`, `captures/` and `products/`.
 
 ### Running a station
 
@@ -249,8 +256,7 @@ The state directory holds everything the station owns: `credentials.json`,
 meridian-station --config /etc/meridian/station.toml
 ```
 
-Also `python -m meridian_client.station --config …`, which is what a systemd unit
-or a container runs. `--ticks N` stops after N ticks, for a commissioning run.
+The equivalent module command is `python -m meridian_client.station --config …`. `--ticks N` stops after N ticks, for a commissioning run.
 
 **It does not register.** Registration consumes an invite and mints the only copy
 of a bearer token (D-023), so a station with no credentials says so and stops
@@ -259,6 +265,95 @@ first, and register it with the invite that prints.
 
 A revoked token stops the station with the sentence that says what to do, and
 exit code 1 (D-024).
+
+### Commissioning the RTL-SDR station
+
+Run the following from the repository root on the **station host**. Install
+Python 3.11 with venv support, `rtl_sdr` and SatDump 2 separately. Use a system
+Python accessible outside home directories.
+
+On a dedicated RTL-SDR station, keep the kernel's DVB-T driver from claiming
+the dongle. The blacklist affects other TV receivers using the same modules.
+If the driver is already in use, stop its consumer or reboot after installing
+the blacklist. Check that the host's udev rules give the device to `plugdev`.
+The group must exist for the service to start.
+
+Wait for clock synchronisation before the first capture. A [Pi 5 real-time
+clock](https://www.raspberrypi.com/documentation/computers/raspberry-pi.html#real-time-clock-rtc)
+can keep time across power loss with a backup battery. Verify the network time
+service on the host as well. The example uses systemd-timesyncd. On a chrony
+host use its wait service instead.
+
+```bash
+sudo install -m 0644 deploy/station/blacklist-rtlsdr.conf /etc/modprobe.d/
+sudo modprobe -r dvb_usb_rtl28xxu   # if loaded and idle
+getent group plugdev || sudo groupadd --system plugdev
+sudo systemctl enable --now systemd-time-wait-sync.service
+timedatectl show --property=NTPSynchronized
+```
+
+```bash
+sudo useradd --system --user-group --groups plugdev --home-dir /var/lib/meridian-station --shell /usr/sbin/nologin meridian-station
+sudo install -d -m 0700 -o meridian-station -g meridian-station /var/lib/meridian-station
+sudo python3.11 -m venv /opt/meridian-station
+sudo /opt/meridian-station/bin/python -m pip install ./client
+sudo install -d /etc/meridian
+sudo install -m 0640 -g meridian-station deploy/station/station.toml.example /etc/meridian/station.toml
+sudo install -m 0644 deploy/station/meridian-station.service /etc/systemd/system/
+sudo systemd-analyze verify /etc/systemd/system/meridian-station.service
+sudo systemctl daemon-reload
+```
+
+These are first-install commands. Preserve existing configuration on upgrades.
+Set `station.base_url` to the platform. Check the unit's `PATH` for both
+external programs. For an existing account, run
+`sudo usermod -aG plugdev meridian-station` so manual checks and the unit have
+the same device access. Keep credentials under the service account's state
+directory.
+
+With the service stopped, check USB access and sample flow as the service
+account. Stop the test with Ctrl+C after a few seconds. Investigate any
+`usb_claim_interface error` or sustained sample loss before enabling the unit.
+
+```bash
+sudo -u meridian-station rtl_test -s 1024000
+```
+
+The [`rtl_test -t` benchmark](https://manpages.debian.org/testing/rtl-sdr/rtl_test.1.en.html)
+is specific to Elonics E4000 tuners. Use the sample stream check above for
+other tuners.
+
+Before commissioning, check the installed SatDump pipeline's help for
+`meteor_m2-x_lrpt`, `baseband`, `--samplerate` and `--baseband_format cu8`.
+Run the offline replay below as the service account. Inspect the spectrum of a
+recorded pass for a spike at the centre frequency. Compare the same recording
+with and without DC blocking if the installed offline pipeline supports it.
+Record the result in `docs/DECISIONS.md` before changing the decoder defaults.
+The receiver tunes to the assignment frequency and applies no offset.
+
+The example uses automatic gain. The assignment supplies the frequency.
+At 1,024,000 complex samples/s a 900-second capture writes 1,843,200,000 bytes
+before any timing margin. The disk guard uses two bytes per sample plus the
+configured margin and reserve. Allow space for decoder output too. The example
+keeps recordings for inspection. Set `keep_recordings = false` after validation.
+The product cap applies only to the content-addressed copies.
+
+The receiver waits up to three seconds for samples and for the exact frequency
+and rate on stderr. A refusal is `not_attempted`. Check `receiver.stderr.log`
+for device access, rate and tuning. A child exit or a recording that stops
+growing ends listening. An interrupted capture is `aborted`.
+
+After registration, enable the service and follow the log.
+
+```bash
+sudo systemctl enable --now meridian-station.service
+sudo journalctl -u meridian-station.service -f
+```
+
+A configuration, credential or argument error (exit 1 or 2) leaves the unit
+stopped. Fix the cause and run `sudo systemctl restart meridian-station`.
+Stopping the unit stops the receiver and decoder children as well. Leave the
+capture folders in place for restart recovery.
 
 ### Replaying a recording offline
 
@@ -281,6 +376,20 @@ observation the station would have sent.
 `--assignment` takes one MSP §4.3 assignment as JSON, as a heartbeat response
 delivered it.
 
+For the RTL-SDR example, run in a writable directory with a recorded pass
+and its matching assignment. Use a fresh work directory outside station state.
+
+```bash
+/opt/meridian-station/bin/meridian-replay --config /etc/meridian/station.toml \
+    --station-id st_7fa3c1 --assignment assignment.json --recording pass.u8 \
+    --sample-rate-hz 1024000 --sample-format u8 --work-dir replay-check
+```
+
+The station ID here is an example for offline use. Check
+`replay-check/captures/<assignment_id>/decoder.stderr.log`, the report and
+`replay-check/products/`. Without `--work-dir` these files are temporary.
+The saved replay cannot evict products from the live station.
+
 ### The capture folder
 
 Each assignment the station works gets `<state>/captures/<assignment_id>/`, beside `held.json` and `outbox/`:
@@ -289,6 +398,7 @@ Each assignment the station works gets `<state>/captures/<assignment_id>/`, besi
 |---|---|
 | `manifest.json` | The assignment, what was tuned and recorded, and the phase reached |
 | `recording.u8` | The recording, when the station made it; a replayed file stays where the operator put it |
+| `receiver.stderr.log` | Device startup, rate and tuning from rtl_sdr |
 | `decoder_output/` | Whatever the decoder writes; emptied before every decode |
 | `decode_report.json` | The decoder's report, read by the client |
 | `decoder.stdout.log`, `decoder.stderr.log` | The decoder's own output |
@@ -310,7 +420,18 @@ An unknown placeholder, a format spec, or a placeholder in the program name is r
 
 **A mode with no decoder is refused before capture**, and the pass is reported `not_attempted`.
 
-**The decoder must write Meridian's report** to `{report_path}`. A station wraps SatDump, or anything else, in a script that writes it:
+**The supplied `meridian-satdump` wrapper** runs the [offline SatDump CLI](https://docs.satdump.org/)
+inside this timeout. The example selects `meteor_m2-x_lrpt` (72k).
+Select `meteor_m2-x_lrpt_80k` for the 80k [pipeline](https://github.com/SatDump/SatDump.Docs/blob/master/pipelines.rst).
+Each `--product KIND RELATIVE_PATH` names a required, nonempty file under
+`decoder_output/`. Check the installed pipeline's output on replay and repeat
+this option for each image to keep. The example names only `dataset.json`.
+A catalogue cannot establish frame counts or a detection time. The station
+retains the declared files by hash and reports `aborted` until a validated
+reader supplies measurements. There is no product upload in MSP 0.3.
+
+**Every decoder must write Meridian's report** to `{report_path}`. The following
+illustrates the optional measurements using simulated values.
 
 ```json
 {
@@ -1987,7 +2108,7 @@ Then load the dashboard in a browser with the api stopped (`compose stop api`), 
 
 ## Failure recovery
 
-What happens by itself when each part fails, what to do, and the test that proves the recovery works (D-211). A station's own state lives in its state directory: `credentials.json`, `registration_key`, `held.json`, `outbox/` and `captures/`.
+What happens by itself when each part fails, what to do, and the test that proves the recovery works (D-211). A station's own state lives in its state directory: `credentials.json`, `registration_key`, `held.json`, `outbox/`, `captures/` and `products/`.
 
 | Failure | What happens by itself | What to do | Proven by |
 |---|---|---|---|

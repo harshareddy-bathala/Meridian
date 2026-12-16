@@ -145,6 +145,64 @@ def test_a_replay_leaves_the_stations_own_state_directory_alone(tmp_path: Path) 
     assert not (tmp_path / "state" / "captures").exists()
 
 
+def test_replayed_products_stay_with_the_replay(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The decoder runs in its capture folder. CLI paths are relative to the caller."""
+    monkeypatch.chdir(tmp_path)
+    argv = replay_argv(tmp_path, "--work-dir", "offline")
+    argv[argv.index("--recording") + 1] = "pass.cf32"
+    script = tmp_path / "decode.py"
+    script.write_text(
+        """import json, sys
+from pathlib import Path
+recording, output, report = map(Path, sys.argv[1:])
+assert recording.is_file()
+(output / 'image.dat').write_bytes(b'simulated')
+report.write_text(json.dumps({
+    'format': 1, 'decoder': 'stand-in',
+    'products': [{'kind': 'image', 'path': 'image.dat'}],
+}))
+"""
+    )
+    command = [
+        sys.executable,
+        str(script),
+        "{recording}",
+        "{output_dir}",
+        "{report_path}",
+    ]
+    (tmp_path / "station.toml").write_text(
+        f"[decoders.lrpt]\nargv = {json.dumps(command)}\n"
+        "[disk]\nbytes_per_second = 800\nreserve_bytes = 1\n"
+        "[retention]\nproducts_max_bytes = 10\n"
+    )
+    live = tmp_path / "state" / "products"
+    live.mkdir(parents=True)
+    held = live / ("a" * 64)
+    held.write_bytes(b"live")
+
+    assert replay.main(argv) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert "products" in result, result
+    (product,) = result["products"]
+    saved = tmp_path / "offline" / "products" / product["sha256"]
+    assert saved.read_bytes() == b"simulated"
+    assert list(live.iterdir()) == [held]
+    assert held.read_bytes() == b"live"
+
+
+def test_replay_refuses_the_live_state_even_through_a_link(tmp_path: Path) -> None:
+    (tmp_path / "state").mkdir()
+    link = tmp_path / "offline"
+    link.symlink_to(tmp_path / "state", target_is_directory=True)
+    assert (
+        replay.main(replay_argv(tmp_path, "--work-dir", str(link)))
+        == replay.EXIT_FAILED
+    )
+    assert not (tmp_path / "state" / "captures").exists()
+
+
 def test_a_replay_that_cannot_use_its_recording_still_reports_a_pass(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -238,7 +296,7 @@ def test_a_station_whose_configuration_is_wrong_says_so(
     code = station.main(["--config", str(path)])
 
     assert code == station.EXIT_FAILED
-    assert "no physical receiver adapter ships yet" in capsys.readouterr().err
+    assert "receiver.kind must be one of" in capsys.readouterr().err
 
 
 def test_a_registered_station_ticks_and_survives_an_unreachable_platform(

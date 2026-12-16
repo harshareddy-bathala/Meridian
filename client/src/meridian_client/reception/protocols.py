@@ -5,9 +5,9 @@ so: an executor drives a receiver, a decoder and possibly a rotator, and each of
 those is replaceable on its own (D-069, D-120). A physical SDR, a simulated one
 and a recording replayed from disk are three receivers behind one protocol.
 
-**No call blocks for the length of a pass.** The shape is checked against the
-receiver this protocol has to admit later, an ``rtl_sdr`` subprocess writing a
-file: :meth:`Receiver.start` launches it, :meth:`Receiver.alive` polls it, and
+**No call blocks for the length of a pass.** The ``rtl_sdr`` adapter writes a
+file in a separate process. :meth:`Receiver.start` waits for its first samples,
+:meth:`Receiver.alive` polls it, and
 :meth:`Receiver.stop` interrupts it and waits a bounded few seconds.
 
 **Nothing here transmits** (D-126). The receiver's methods start, poll and stop a
