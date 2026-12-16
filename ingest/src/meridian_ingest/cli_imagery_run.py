@@ -225,8 +225,12 @@ def _rebuilt(
 
     Raises:
         LookupError: ``summary`` is not the file the scene was made from, or
-            no longer publishes its area.
+            no longer publishes its area; or the scene is a received one.
     """
+    if held.reception is not None:
+        from meridian_ingest.imagery.received import NOT_REBUILT  # noqa: PLC0415
+
+        raise LookupError(NOT_REBUILT)
     from meridian_ingest.imagery.build import (  # noqa: PLC0415
         PinnedStore,
         SceneRequest,

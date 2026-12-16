@@ -35,6 +35,7 @@ from meridian.api.public.envelope import INVALID_QUERY, is_public_surface
 
 __all__ = [
     "OBSERVATIONS_BODY_LIMIT_BYTES",
+    "PRODUCT_BODY_LIMIT_BYTES",
     "PUBLIC_QUERY_LIMIT_BYTES",
     "STANDARD_BODY_LIMIT_BYTES",
     "RequestSizeLimitMiddleware",
@@ -62,6 +63,15 @@ entries, which at roughly 50 bytes per sample is about 25 KiB, and D-029 sizes
 the rest of the body against this figure rather than the other way round.
 """
 
+PRODUCT_BODY_LIMIT_BYTES = 64 * _KIB * _KIB
+"""MSP §6's cap for one product's bytes (§4.5, D-392).
+
+A product is raw bytes, never JSON, and is read in pieces rather than parsed,
+so its cap is set by what a reception produces, not by a microcontroller's
+buffer. An LRPT pass's decoded image and its raw frames are tens of megabytes
+at most; Cloudflare's own request cap, 100 MB, sits above it.
+"""
+
 PUBLIC_QUERY_LIMIT_BYTES = 2 * _KIB
 """The longest query string ``/api/v1`` reads (D-203).
 
@@ -69,6 +79,7 @@ A keyset cursor and a handful of filters come to a few hundred bytes.
 """
 
 _OBSERVATIONS_PATH_SUFFIX = "/observations"
+_PRODUCTS_PATH_PART = "/products/"
 
 _BODY_METHODS = frozenset({"POST", "PUT", "PATCH"})
 """The methods whose requests are checked.
@@ -92,6 +103,8 @@ def limit_for_path_bytes(path: str) -> int:
     """
     if path.endswith(_OBSERVATIONS_PATH_SUFFIX):
         return OBSERVATIONS_BODY_LIMIT_BYTES
+    if path.startswith("/msp/") and _PRODUCTS_PATH_PART in path:
+        return PRODUCT_BODY_LIMIT_BYTES
     return STANDARD_BODY_LIMIT_BYTES
 
 

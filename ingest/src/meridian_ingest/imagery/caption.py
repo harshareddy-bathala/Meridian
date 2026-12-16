@@ -29,7 +29,7 @@ from datetime import date, datetime
 
 from meridian_ingest.imagery.model import Bounds, SourceClass
 
-__all__ = ["CAPTION_TEMPLATE", "TEMPLATE_SHA256", "CaptionFacts", "caption"]
+__all__ = ["CAPTION_TEMPLATE", "TEMPLATE_SHA256", "CaptionFacts", "caption", "marked"]
 
 CAPTION_TEMPLATE = "imagery-caption-1"
 TEMPLATE_SHA256 = "f65521aeb2ef1cb974e2211873f0408ac96eb58664c4214e2b92fb615efbf242"
@@ -82,10 +82,19 @@ def caption(facts: CaptionFacts) -> str:
         _what(facts),
         _where(facts),
         _cloud(facts),
-        "Marked: " + "; ".join(_markers(facts)) + ".",
+        marked(facts),
         f"Public archive imagery, credited: {facts.credit}",
     )
     return " ".join(_ended(one) for one in sentences)
+
+
+def marked(facts: CaptionFacts) -> str:
+    """The sentence naming each kind of marker and its source.
+
+    The received caption says it in the same words (D-406); only the area,
+    fire and place facts are read.
+    """
+    return "Marked: " + "; ".join(_markers(facts)) + "."
 
 
 def _what(facts: CaptionFacts) -> str:

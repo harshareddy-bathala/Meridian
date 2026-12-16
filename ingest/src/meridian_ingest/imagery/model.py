@@ -33,6 +33,7 @@ from meridian_ingest.imagery.model_checks import (
     MANIFEST_SCHEMA,
     MAX_SIDE_PX,
     METHOD_VERSION,
+    RECEIVED_MANIFEST_SCHEMA,
     REQUIRED_FILES,
     SOURCE_CLASSES,
     AnnotationKind,
@@ -51,6 +52,11 @@ from meridian_ingest.imagery.model_geometry import (
 )
 from meridian_ingest.imagery.model_index import ImageryIndex, IndexEntry
 from meridian_ingest.imagery.model_manifest import ImageryManifest, manifest_sha256
+from meridian_ingest.imagery.model_reception import (
+    Placement,
+    Reception,
+    ReceptionVerdict,
+)
 
 __all__ = [
     "ANNOTATION_KINDS",
@@ -59,6 +65,7 @@ __all__ = [
     "MANIFEST_SCHEMA",
     "MAX_SIDE_PX",
     "METHOD_VERSION",
+    "RECEIVED_MANIFEST_SCHEMA",
     "REQUIRED_FILES",
     "SOURCE_CLASSES",
     "Annotation",
@@ -72,8 +79,11 @@ __all__ = [
     "Input",
     "InputKind",
     "MalformedImageryError",
+    "Placement",
     "Point",
     "PublishedFile",
+    "Reception",
+    "ReceptionVerdict",
     "SceneWindow",
     "SourceClass",
     "caption_sha256",

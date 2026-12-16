@@ -193,11 +193,15 @@ services:
       # jobs service must name the same file: the figures here are counted from
       # classifications it wrote, found by their configuration's hash.
       MERIDIAN_RELIABILITY_CONFIG: ${RELIABILITY_CONFIG:-}
+      # Where the products stations send are kept, by hash (MSP §4.5, D-392).
+      PRODUCTS_DIR: /var/lib/meridian/products
     # What the public API may serve from files: published summaries, and nothing
     # else. Not the datasets directory, so the process that faces the internet
     # never holds a snapshot it could be made to read (D-332).
     volumes:
       - ${PUBLISHED_DIR:-../data/published}:/published:ro
+      # Written only by PUT /msp/v0/products, and served by nothing (D-392).
+      - products:/var/lib/meridian/products
     # For a laptop and for CI. docker-compose.public.yml removes it: with the
     # port published, a request that never crossed Cloudflare could name any
     # address in CF-Connecting-IP (D-051, D-206).
@@ -620,6 +624,7 @@ services:
 
 volumes:
   db-data:
+  products:
   front-cache:
   prometheus-data:
   alertmanager-data:

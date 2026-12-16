@@ -131,6 +131,22 @@ def test_products_can_be_left_out_and_that_is_said(
     assert any("--no-products" in line for line in tool.read_manifest(archive).left_out)
 
 
+def test_the_upload_queue_goes_with_the_products_it_names(
+    tool: ModuleType, state: Path, tmp_path: Path
+) -> None:
+    (state / "uploads").mkdir()
+    (state / "uploads" / PRODUCT).touch()
+
+    with_products = names(made(tool, state, tmp_path / "with"))
+    without = made(tool, state, tmp_path / "without", products=False)
+
+    assert f"uploads/{PRODUCT}" in with_products
+    assert f"uploads/{PRODUCT}" not in names(without)
+    assert any(
+        line.startswith("uploads/") for line in tool.read_manifest(without).left_out
+    )
+
+
 def test_an_archive_restores_to_the_same_bytes_in_an_empty_state(
     tool: ModuleType, state: Path, tmp_path: Path
 ) -> None:

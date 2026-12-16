@@ -26,7 +26,12 @@ from meridian_client.station_config import (
     StationPaths,
     load_station_config,
 )
-from meridian_client.station_wiring import build_executor, build_receiver, build_setup
+from meridian_client.station_wiring import (
+    build_executor,
+    build_receiver,
+    build_setup,
+    build_uploads,
+)
 
 FULL = """
 [station]
@@ -115,6 +120,8 @@ def test_an_empty_file_is_a_station_with_defaults(tmp_path: Path) -> None:
     assert config.disk.reserve_bytes == 1024**3
     assert config.keep_recordings is False
     assert config.products_max_bytes == 2 * 1024**3
+    assert config.upload_products is False
+    assert build_uploads(config) is None, "a station sends no products unasked"
 
 
 def test_paths_are_resolved_against_the_configuration_file(tmp_path: Path) -> None:
@@ -260,3 +267,18 @@ def test_a_station_that_did_not_register_as_simulated_refuses_a_synthetic_receiv
 
     executor = build_executor(config, credentials(simulated=True), StationClocks())
     assert executor.status(None).state == "idle"
+
+
+def test_a_station_sends_its_products_only_when_its_file_says_so(
+    tmp_path: Path,
+) -> None:
+    config = load_station_config(write(tmp_path, "[products]\nupload = true\n"))
+
+    uploads = build_uploads(config)
+
+    assert config.upload_products is True
+    assert uploads is not None
+    uploads.queue.add("a" * 64)
+    assert (tmp_path / "state" / "uploads" / ("a" * 64)).is_file()
+    assert "must be true or false" in refusal(tmp_path, '[products]\nupload = "yes"\n')
+    assert "products key" in refusal(tmp_path, "[products]\nsend = true\n")

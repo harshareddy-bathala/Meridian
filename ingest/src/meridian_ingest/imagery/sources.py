@@ -1,4 +1,4 @@
-"""The three open archives a published area is imaged from, and what each offers.
+"""The open archives a published area is imaged from, and Meridian's own reception.
 
 Each source is one of the public archive's classes (D-371): Sentinel‑2 for the
 sharpest recent view, Landsat for the older and longer record, and GIBS for a
@@ -18,7 +18,12 @@ is counted from that and nothing else (D-372). GIBS publishes no such layer,
 so its daily view states no cloud fraction rather than one guessed from the
 picture.
 
-Reference: docs/DECISIONS.md D-133, D-134, D-220, D-371, D-372.
+**The one source that is not an archive.** A picture one of Meridian's own
+stations received is a scene of the ``received`` class, from
+:data:`RECEIVED_SOURCE`. It is never searched or fetched, and has no cloud layer
+either (D-406).
+
+Reference: docs/DECISIONS.md D-133, D-134, D-220, D-371, D-372, D-406.
 """
 
 from __future__ import annotations
@@ -28,6 +33,7 @@ from typing import Literal
 
 from meridian_ingest.adapters.protocol import SourceDescriptor
 from meridian_ingest.adapters.public.gibs import GIBS
+from meridian_ingest.imagery import model_checks as check
 from meridian_ingest.imagery.model import SourceClass
 
 __all__ = [
@@ -39,12 +45,16 @@ __all__ = [
     "LANDSAT",
     "LANDSAT_SOURCE",
     "LANDSAT_WHITE",
+    "RECEIVED_CLOUD_METHOD",
+    "RECEIVED_SOURCE",
     "SENTINEL2",
     "SENTINEL2_SOURCE",
     "SIMULATED",
     "SIMULATED_SOURCE",
     "GibsSource",
     "ImagerySource",
+    "ReceivedSource",
+    "SceneSource",
     "StacSource",
     "UnknownImagerySourceError",
     "cloud_method_for",
@@ -154,7 +164,28 @@ class GibsSource:
         return self.descriptor.source_id
 
 
+@dataclass(frozen=True, slots=True)
+class ReceivedSource:
+    """Pictures one of Meridian's own stations received (D-406).
+
+    Never searched or fetched: a received scene is built from a product the
+    station sent and the reception it belongs to, so this carries only what a
+    scene states about where its pixels came from.
+    """
+
+    source_id: str
+    source_class: SourceClass
+    instrument: str
+    rendering: str
+    credit: str
+    licence: str
+
+
 ImagerySource = StacSource | GibsSource
+"""An archive: searched, fetched and drawn by Stage 38's pipeline."""
+
+SceneSource = ImagerySource | ReceivedSource
+"""Where a finished picture's pixels came from: an archive, or a reception."""
 
 SIMULATED = SourceDescriptor(
     source_id="simulated_scene",
@@ -263,6 +294,25 @@ Terra launched in 1999 on a six-year design life, and a daily view published
 every day should come from a satellite in its operational life. Part 9's live
 fetch confirms the layer is served at this level."""
 
+RECEIVED_SOURCE = ReceivedSource(
+    source_id=check.RECEIVED_SOURCE_ID,
+    source_class="received",
+    instrument="MSU-MR",
+    rendering=(
+        "one MSU-MR channel as the station decoded it, 8-bit, each pixel placed "
+        "from the orbit flown and the scan, warped to EPSG:4326 by bilinear "
+        "resampling through its own position (D-394)"
+    ),
+    credit="Received by Meridian from Meteor-M's open LRPT broadcast ({year})",
+    licence="CC BY 4.0, as Meridian's evidence dataset (D-313)",
+)
+"""The one received source. Its pixels are Meridian's own reception, so they
+carry Meridian's own licence for its data; no archive's terms apply."""
+
+RECEIVED_CLOUD_METHOD = (
+    "a received picture has no cloud layer, and none is read from the picture"
+)
+
 IMAGERY_SOURCES: dict[str, ImagerySource] = {
     one.source_id: one
     for one in (SENTINEL2_SOURCE, LANDSAT_SOURCE, GIBS_SOURCE, SIMULATED_SOURCE)
@@ -278,19 +328,21 @@ GIBS_CLOUD_METHOD = (
 )
 
 
-def cloud_method_for(source: ImagerySource) -> str:
+def cloud_method_for(source: SceneSource) -> str:
     """How a scene's cloud fraction was found, in words a caption can end on."""
     if isinstance(source, GibsSource):
         return GIBS_CLOUD_METHOD
+    if isinstance(source, ReceivedSource):
+        return RECEIVED_CLOUD_METHOD
     return _CLOUD_METHODS[source.classifier]
 
 
-def credit_for(source: ImagerySource, year: int) -> str:
+def credit_for(source: SceneSource, year: int) -> str:
     """The credit line for a picture acquired in ``year``."""
     return source.credit.format(year=year)
 
 
-def is_simulated(source: ImagerySource) -> bool:
+def is_simulated(source: SceneSource) -> bool:
     """Whether ``source`` is the demonstration's synthetic archive."""
     return isinstance(source, StacSource) and source.simulated
 
