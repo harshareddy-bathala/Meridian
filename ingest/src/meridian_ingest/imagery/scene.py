@@ -46,7 +46,7 @@ from meridian_ingest.imagery.model import Bounds, MalformedImageryError, SceneWi
 from meridian_ingest.imagery.sources import (
     LANDSAT_WHITE,
     GibsSource,
-    ImagerySource,
+    SceneSource,
     StacSource,
     imagery_source,
 )
@@ -85,7 +85,7 @@ class Scene:
     transform: Affine6
     """North-up: ``(dx, 0, west, 0, -dy, north)`` in degrees."""
 
-    source: ImagerySource
+    source: SceneSource
     acquired_at: datetime
     resolution_m: float
     """The source's own pixel on the ground, north to south, as drawn."""

@@ -41,7 +41,6 @@ from meridian_client.observation_message import (
     ObservationResult,
     build_observation_body,
 )
-from meridian_client.reception.capture_folder import CaptureFolders
 from meridian_client.reception.protocols import StationClocks
 from meridian_client.reception.reception_executor import ReceptionExecutor
 from meridian_client.reception.synthetic_receivers import (
@@ -51,6 +50,7 @@ from meridian_client.reception.synthetic_receivers import (
 from meridian_client.station_config import (
     ConfigError,
     StationConfig,
+    StationPaths,
     load_station_config,
 )
 from meridian_client.station_wiring import build_setup
@@ -99,7 +99,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--station-id", help="defaults to the station registered in the state directory"
     )
-    parser.add_argument("--work-dir", type=Path, help="where the capture folder goes")
+    parser.add_argument(
+        "--work-dir",
+        type=Path,
+        help="where to keep this replay's captures and products",
+    )
     parser.add_argument(
         "--out", type=Path, help="where to write the body; default stdout"
     )
@@ -155,10 +159,20 @@ def _replay(
     """
     clock = _SteppingClock(assignment.start_at)
     clocks = StationClocks(wall=clock)
+    # Recovery scans captures and the capped product store evicts old files.
+    # Neither may touch a live station or a previous replay (D-128, D-176).
+    paths = StationPaths.under(work_dir.resolve())
+    state = config.paths.state_dir.resolve()
+    if paths.state_dir.is_relative_to(state):
+        raise ValueError("choose a replay work directory outside the station state")
+    for folder in (paths.captures, paths.products):
+        if folder.exists() or folder.is_symlink() or state.is_relative_to(folder):
+            raise ValueError(
+                f"choose a fresh replay work directory: {folder} is in use"
+            )
     setup = replace(
-        build_setup(config, clocks),
+        build_setup(replace(config, paths=paths), clocks),
         receiver=FileReplayReceiver({assignment.assignment_id: source}, clocks),
-        folders=CaptureFolders(work_dir / "captures"),
     )
     # Simulated: this run cannot reach the platform, and D-125's guard is about
     # what a station reports. The body says it was a replay either way.
@@ -210,7 +224,7 @@ def _station_id(named: str | None, config: StationConfig) -> str:
 def _source(args: argparse.Namespace, assignment: Assignment) -> RecordingSource:
     """The recording being replayed, described as the receiver needs it."""
     return RecordingSource(
-        path=args.recording,
+        path=args.recording.absolute(),
         sample_rate_hz=args.sample_rate_hz,
         sample_format=args.sample_format,
         centre_freq_hz=(

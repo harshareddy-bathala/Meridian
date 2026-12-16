@@ -524,6 +524,8 @@ O-1 is closed. The `products` table is designed against this at Stage 19, when a
 
 *Amended by D-176.* The table is built at Stage 19 as a manifest of what a station holds, named by its decoder. The transfer is still undefined, and waits for an object store and an MSP 0.4 decision.
 
+*Amended by D-392.* MSP 0.4 defines the transfer as a raw PUT of one declared product to the platform itself, not a pre-signed URL to object storage: no external service may sit between a station and the record of what it received.
+
 ---
 
 ## D-030 — O-2 resolved: polling, for all of MSP 0.x
@@ -4953,7 +4955,7 @@ D-029 settled that products, when they travel, travel by pre-signed PUT, and tha
 
 **Retention.** Rows are kept as long as the observation they belong to. The bytes live on the station, under its cap. D-135's open question about how long a station retains its data covers them once transfer exists.
 
-*Deferred: the transfer itself.* It needs an object store in the deployment, a pre-signed URL in MSP (a 0.4 decision), and a consumer that reads the bytes. Stage 30 is the first, and it needs only the hash.
+*Deferred: the transfer itself.* It needs an object store in the deployment, a pre-signed URL in MSP (a 0.4 decision), and a consumer that reads the bytes. Stage 30 is the first, and it needs only the hash. *Closed by D-392 (Stage 40):* the platform is the store, and the transfer is MSP 0.4's `PUT /msp/v0/products/<sha256>`.
 
 ---
 
@@ -7781,6 +7783,227 @@ A window declared tomorrow for next week covers passes the scheduler has already
 
 ---
 
+## D-390 — A station registers from its own command, with its profile beside its configuration and its invite off the command line
+
+**2026-12-15 · accepted** · *`meridian_client/{register_station,station_profile}.py`, `meridian-register`; `meridian_client/station_config.py` (`[profile]` accepted); `meridian_client/station.py` (its refusal names the command); `client/pyproject.toml`; `docs/OPERATIONS.md` § Registering a station, and their tests; Stage 40, which reserved D-390–D-394 for registration. Applies D-023, D-034, D-125, D-127 and D-175.*
+
+Stage 40's first clause: *a command that redeems an invite, writes the credentials and is safe to run twice.* Before this, `meridian_client.registration.register` existed and only the simulator called it, building each profile in code. A real station had the function and no way to call it.
+
+**Decision.**
+- **`meridian-register --config station.toml`**, also `python -m meridian_client.register_station`. It is a separate program, not a mode of `meridian-station`. The station's service must never register on its own (D-023: a wiped disk would spend an invite), so registering cannot be one flag away from the command the unit runs.
+- **The station's description is a `[profile]` table in the same file** the station runs from: name, operator, latitude, longitude, altitude, publishing precision, declared horizon mask, and one `[[profile.chains]]` per receive chain. One file says what a station is (D-127). The running station accepts the table and ignores it, because nothing declared there changes until the station registers again. Every value is checked for type and range before an invite is spent. The checks cover MSP §4.1's bands, polarisations and ranges, the mask's azimuth and elevation (D-175), and MSP §5's pairing of `simulated` with `simulator_run_id` and `seed`. An unknown key is refused by name, as everywhere in the file. The platform checks the same body again and remains the authority.
+- **The receiver decides whether the station may say it is simulated.** A `simulated` or `replay` receiver does not hear the sky, so the client refuses to run it for a measured station (D-125). Registering one as measured is therefore refused before sending, because the invite would be spent on a station that can never start. A receiver that hears the sky may not register as simulated.
+- **The invite never appears in `argv`.** It is read from `--invite-file PATH`, from standard input with `--invite-file -`, or from a prompt that does not echo. Shell history and the process list keep a command line; an invite is a credential until it is redeemed. The parser has no option that takes the invite itself, and a test holds that.
+- **The token is never printed.** The command prints the station id, whether it is simulated, where the credentials are, and to keep a copy of `registration_key`.
+
+*Rejected: a `register` subcommand of `meridian-station`.* Its unit's `ExecStart` would be one word away from spending an invite.
+
+*Rejected: a separate profile file.* Two files that must agree about one station, and nothing to say which wins when they don't.
+
+*Rejected: `--invite TOKEN`.* It is the convenient spelling and the one that leaks.
+
+---
+
+## D-391 — Running the register command again is safe in every state the station's directory can be in
+
+**2026-12-15 · accepted** · *`meridian_client/register_station.py`; `meridian_client/credentials.py` (`restore_registration_key`, and the hard-linked first key from `fix/registration-key-race`); `tests/unit/test_register_command.py`, `tests/msp_conformance/test_register_command.py`; Stage 40. Follows D-390. Applies D-023, D-024 and D-034.*
+
+D-023 makes `register` idempotent on the wire. A command is idempotent only if it also decides correctly whether to send. Each state of the state directory therefore has one answer, and none spends a second invite or makes a second station:
+
+| The directory holds | The command |
+|---|---|
+| credentials | sends nothing, says which station this is, exits 0; it needs no invite and no `[profile]`, since it sends nothing to describe |
+| a registration key, no credentials | sends that key again: the retry of a registration whose answer was lost (D-023), or a station given an invite bound to it after losing its credentials (D-034) |
+| neither | writes a key first, then sends (D-023) |
+| credentials it cannot read | sends nothing and exits 1: registering would make a duplicate, and the file is looked at before it is moved |
+| credentials, with `--rotate` | sends the station's own key with an invite bound to it, and keeps the new token only if the platform answers with the same `station_id` (D-034) |
+
+**A rotation answered with another station is not kept.** An unbound invite given by mistake makes the platform admit a new station rather than rotate the old one. The command leaves the existing credentials as they were. It names the new station id for an operator to revoke (`meridian station revoke`), and names `--for-station` for the invite that would have worked. The duplicate row cannot be undone from the station. Writing its credentials would quietly change the station's identity, and that is the worse outcome.
+
+**A rotation presents the key the station has always had.** If `registration_key` was lost but `credentials.json` still holds a copy, the copy is written back before sending, and only if that name is free. A different key already there is refused: the two files disagree about who the station is, and neither may be guessed. Without this, `ensure_registration_key` would mint a fresh key, and the bound invite would refuse it.
+
+**`--rotate` cannot change whether a station is simulated.** The credentials keep what the station registered as (D-127). A profile that now says otherwise is refused before sending.
+
+**The first key survives two concurrent first runs.** Codex's `fix/registration-key-race` publishes a new key by hard link, which succeeds only while the name is free. Two processes that both found no file therefore send the same key. It ships with this command, the first caller where two runs of one station are plausible: an operator and a provisioning script, or a retry while the first run is still waiting.
+
+**A key is on disk before its name is, and both before anything is sent.** D-023's promise is that a power cut after the request leaves the key. Closing a file is not that: a rename or a link can reach disk before the data it names. So each secret file is flushed and synced before it gets its name, and on POSIX its directory is synced afterwards. A sync that fails raises, and nothing is sent. A failed sync before a credentials replacement leaves the old file as it was.
+
+**A filesystem without hard links is named, not worked around.** A FAT partition or some network mounts cannot link. A rename there would publish the key, but it would also overwrite a key that a concurrent run wrote first, which is the guarantee the link exists for. The command stops before sending and says to keep the state directory on the station's own Linux filesystem. A closed prompt reads as no invite, and nothing is sent either.
+
+*Rejected: re-registering whenever the credentials are unreadable.* It is the failure D-023 exists to prevent, made by the command written to prevent it.
+
+*Rejected: sending with existing credentials and no `--rotate`, relying on the platform's recovery window.* Inside the window this rotates a working token for no reason. Outside it, it is refused as an invalid invite, an error that says nothing to an operator who only ran the command twice.
+
+
+---
+
+## D-392 — A station sends a declared product's bytes to the platform itself, by its hash (MSP 0.4)
+
+**2026-12-15 · proposed** · *`docs/MSP-SPEC.md` §4.5, §6, §8; `meridian/api/msp/products.py`; `meridian/observations/received_products.py`; `meridian/store/product_blobs.py`; migration 0034; `deploy/docker-compose.yml`, `deploy/Dockerfile`, `deploy/front/nginx.conf`; Stage 40. Amends D-029's direction and closes D-176's deferral.*
+
+Stage 40's gate puts a station's image on the Imagery page. On the cloud tier (D-129) the platform cannot read a station's disk, so the bytes have to travel. D-029 settled long ago that they would never travel inside an observation: the arithmetic of a 256 KiB body against a megabyte image has not changed. It expected a pre-signed PUT to object storage. D-176 deferred the transfer until an object store and an MSP 0.4 decision existed.
+
+**Decision.** MSP 0.4 adds one optional endpoint, `PUT /msp/v0/products/<sha256>`, whose body is one product's raw bytes.
+- **The platform is the store.** The bytes are kept content-addressed on a volume of its own, `<dir>/<aa>/<sha256>`, and `product_blobs` records that it holds them, one row per hash, labelled simulated from the sender's declaration (rule 5). No object store is on the path. CLAUDE.md's independence test and D-130 forbid an external service between a station and the record of what it received, and the single-machine deployment has none to offer.
+- **Only what this station declared.** A `products` row with that hash on one of the station's own observations is the permission. A product another station declared is answered as one nobody declared, `unknown_product`, so a token says nothing about other stations' holdings.
+- **Exactly the declared bytes.** The body must be the declared `size_bytes` long, reading stops at that size, and it must hash to the path's sha256. Anything else keeps nothing: `malformed` for the size, a new `hash_mismatch` for the content. The bytes are streamed to a temporary file beside the store, synced, and renamed into place only after the check. So a file under a hash's name is always complete and always that hash.
+- **A resend is a no-op**, answered `200` with the first acknowledgement's body and without reading the body, where the first was `201`. The name is the content, so there is nothing to supersede.
+- **No connection is held while bytes arrive.** The token and the declaration are checked in one short transaction before the body is read, and the holding is recorded in a second one after it is on disk. A slow uplink never holds a pool connection for minutes.
+- **Limits are the protocol's.** 64 MiB per product (§6), well above an LRPT pass's image and frames and below Cloudflare's request cap. Per token, thirty uploads at once and then one every four seconds. The front streams the body to the API unbuffered, since its `/tmp` is memory. A body over the front's own 65 MiB cap never reaches the API, so the front answers it itself with §6's `malformed` (400) in JSON, not nginx's HTML 413. A station would otherwise read that as a server fault, retry it forever, and block every product behind it (found by Codex in review).
+
+**Not in this decision.** Nothing serves the bytes: not MSP, not `/api/v1` (D-093). Stage 40's imagery step reads them from the volume. How long they are kept stays D-135's open question. The volume is not in the nightly dump. It is listed in OPERATIONS beside the ingest raw store as data the database backup does not cover.
+
+*Rejected: the pre-signed URL D-029 expected, issued by the platform for its own endpoint.* It adds a round trip and a signing key, and protects nothing the bearer token does not already protect. If object storage is ever added, the platform can answer this same request with a redirect, and no station changes.
+
+*Rejected: base64 inside the observation, or a multipart observation.* This is D-029's arithmetic, unchanged. It would size every request buffer in the system for the largest artefact any station might produce.
+
+*Rejected: accepting any bytes and recording their hash.* The platform would then hold files nobody declared, from any station, under whatever name the bytes hash to. A declaration first means every file traces to a reception.
+
+---
+
+## D-393 — The reference client sends a product once its observation is acknowledged, one per tick, only when its file says so
+
+**2026-12-15 · proposed** · *`meridian_client/product_uploads.py`; `observation_submission.py`; `station_loop.py`; `station_config.py` (`[products] upload`); `transport.py` (`put_product`, MSP 0.4); `tests/unit/test_product_uploads.py`; Stage 40. Applies D-129 and D-392.*
+
+D-392 lets a station send a declared product. This is when and how the reference client does it.
+
+**Decision.**
+- **Off unless the station's file says `[products] upload = true`.** The uplink is the owner's, and a station on a metered link may want its products kept at home. A station that does not send them loses nothing it had before: its products stay declared as held by the station (D-176).
+- **Queued when the observation that declared it is acknowledged**, before that observation leaves the outbox. The platform permits an upload only for a product it has on record, and the acknowledgement is the moment that record exists. Sending earlier would only be refused. The queue is a directory of empty files named by hash, synced, so a restart loses nothing and queueing twice is queueing once.
+- **One product per tick, oldest first, after the heartbeat and the observations.** A product is megabytes. The heartbeat is the message that says the station is alive, and the observations are the record. Neither should wait behind a backlog of images. At the default 30 s cadence a day's products drain in minutes.
+- **What ends an entry:** an acknowledgement, a `201` or `200` whose JSON names this hash and this byte count. Anything else that looks like success, such as `{}`, another hash, a `202` or a proxy's HTML page, is treated as a fault and the entry kept, never dropped unsent (found by Codex in review); a refusal that cannot change, `unknown_product`, `hash_mismatch` or `malformed`, logged as an error; or the product leaving the store before it was sent, logged as a warning. Everything else, an outage, a `429` or a `5xx`, leaves it queued, which is D-129's resend.
+- **`unauthorized` stops the station**, as from any other request (D-024).
+- **MSP-Version 0.4.** The client now states the minor version it speaks. A 0.3 platform accepts it, because minors are additive (§7). It answers the upload `not_found`, and the entry waits.
+
+*Rejected: uploading from the reception executor, as soon as a product is kept.* The platform would refuse it, because the observation has not been sent yet. And the executor must never wait on the network (D-285).
+
+*Rejected: every queued product each tick.* A backlog after an outage would delay the next heartbeat by minutes, which the platform would read as a station that stopped listening.
+
+---
+
+## D-394 — A received image is placed from the orbit flown and nominal nadir, and how far that is from the truth is measured, never assumed
+
+**2026-12-15 · proposed** · *`platform/src/meridian/orbit/scan_geometry.py`; `ingest/src/meridian_ingest/imagery/{coastline,swath}.py`; `tests/unit/{test_scan_geometry,test_imagery_coastline,test_imagery_swath}.py`; Stage 40. Settled with Codex as S-6 on the board. Applies D-230, D-392 and rule 1.*
+
+Stage 40 places a received LRPT image on the ground: control points from the pass's own element set and the instrument's scan, cross-checked against the decoder's own projection and against coastlines, with a stated error. This entry settles the geometry and the rules around it. Reading the decoder's metadata, the warp and the publishing follow in later parts.
+
+**Decision.**
+- **The geometry lives in `meridian.orbit`**, the only module that may propagate (ARCHITECTURE rule 2). `scan_ground_points(element_set, line_times, scan_angles_deg)` returns, for each line instant and scan angle, the point on the WGS84 ellipsoid that pixel saw, or nothing where the look misses the Earth.
+  - It is a function in its own module, as the ground track is (D-230). `skyfield_service.py` is one line under the file limit, and nothing else in the orbit service needs it.
+  - It keeps its own built-in timescale, as `element_set_epoch` does, so placing works with the network down.
+- **Nominal nadir, stated as an approximation.** The look direction is the ellipsoid normal beneath the satellite, turned about the along-track axis by the scan angle. The along-track axis is the inertial velocity made perpendicular to nadir. A positive angle looks right of the direction of flight. Roll, pitch, yaw and instrument timing offsets are not modelled; the decoder's own projection settings carry some, and those are read in a later part, not guessed here.
+- **Skyfield does the astronomy and geodesy** (rule 1): SGP4, the GCRS→ITRS rotation, the sub-satellite point, and an Earth-fixed point back to latitude and longitude. Ours are only the look direction and the ray's meeting with the ellipsoid, a quadratic once the axes are scaled by the radii.
+- **Line times come from the decoder, never inferred** (S-2). SatDump's MSU-MR product gives one time per eight raster rows; a missing one may be −1, and a filled one may be interpolated. Those are the decoder's times, not measured row times, and are never presented as such. An image without valid timing is left unplaced, and says why.
+- **The error is measured, never assumed.**
+  - Residuals against the decoder's own projection and against coastlines are reported separately, each with its count and how much of the swath it covers. A shared orbit model is not independent validation.
+  - Missing evidence is recorded as missing, never as zero error. Sparse, ambiguous or cloud-covered coastline matches leave the placement unverified.
+  - 10 km at the 95th percentile, about ten LRPT pixels, is a provisional warning threshold. A placement beyond it is published as *placement unverified*, not hidden. The tests cover both sides of the threshold and a deliberately shifted fixture.
+- **The tests' authority is Skyfield, not this module.** At nadir the point is Skyfield's sub-satellite point. Off nadir, a site at the point sees the satellite at the scan angle from straight down, recovered from Skyfield's own range by the law of cosines. A flipped scan direction fails the sign test.
+
+- **The coastline check** (`meridian_ingest.imagery.coastline`) compares the coasts an image shows with where its placement puts them.
+  - The predicted side: land polygons rasterised at about half a pixel, 0.005°, by rasterio, already a dependency, then sampled at each pixel's placed position.
+  - The observed side: the near-infrared channel, where water is dark, smoothed 3 by 3 and split at its Otsu threshold. Two clean modes make Otsu's best score a plateau, and the middle of that plateau is taken; the edge of it put every observed coast a pixel early.
+  - Profiles run every eighth row and every eighth column. Each predicted crossing is matched to the single observed edge going the same way, within 30 km.
+  - **Only the component across the coast is a residual.** A coast hides any error along itself, so only crossings where the coast cuts the profile at about 45° or steeper are used. Each offset is multiplied by the profile's share of the coast's normal. It is never called a two-dimensional error.
+  - **Ambiguity is unmatched, not measured.** No edge, two candidate edges (cloud over the sea looks like land), or another predicted crossing too close to tell apart are all counted as unmatched.
+  - **The verdict.** `consistent` needs at least 20 matches, in at least three of the swath's five strips, and a 95th percentile within 10 km. Anything else is `unverified`, with the reason in words.
+  - The tests draw each image analytically at a known shift, so the expected offset is arithmetic in the test, not a property of the code. A perfect placement measures 0 km. Shifts of 4 and 7 km are consistent and measured to within 1.5 km. Shifts of 14 and 20 km are unverified. Cloud beside the coast adds unmatched crossings and no false residual. An image without coast, or with too few matches, says so.
+  - An image spanning the antimeridian is refused, not guessed at.
+
+- **The warp** (`meridian_ingest.imagery.swath`) takes the control grid to a picture.
+  - Every pixel's position is interpolated bilinearly between control points, every 16 to 32 rows and columns. On the fixture pass that follows the scan to under 0.2 km, well under a pixel.
+  - Nothing is extrapolated: the image is cut to its outermost control rows and columns.
+  - A control grid with a gap is refused, not bridged: a gap is a line time the decoder did not give, and bridging it would be guessing one.
+  - The positions go to GDAL's geolocation-array transformer, through rasterio's `src_geoloc_array`, which is built for rasters whose pixels each have their own longitude and latitude. The result is a north-up EPSG:4326 picture with square pixels at its centre latitude, as Stage 38's scenes have, plus an alpha band for what the swath covered. The pixel size is the swath's own median pixel on the ground.
+  - The coastline check reads the positions in the swath's own rows and columns, before any resampling, so the warp's resampling adds nothing to the measured error.
+  - GDAL places a geolocation array's value at the pixel's top-left corner, and ours are centres; the warp hands it corners, half a pixel back along each axis by the local slope. Without that the picture sits half a pixel off along both of the swath's axes. Found by Codex's review with intensity ramps.
+  - A picture's coverage of a box is its share of the box's area, from the warped coverage before it is cut to whole pixels, with the grid's last row and column counted only for their part inside the box. Counted in whole pixels, an exactly half-covered box read 48.98%, under a half-coverage cut. A picture over 4,096 pixels a side is refused before it is allocated.
+  - The coastline check's 30 km reach is ground distance along the profile, pixel by pixel. Converted to a pixel count from a profile's median step, it stretched to 38.7 km where pixels spread apart, as they do toward a scan's edge (Codex).
+- **Stage 40's georeferencing test** flies a fixture pass on a synthetic Meteor-like element set (sun-synchronous, about 820 km), with a nominal scan table that is not the instrument's. Its image is drawn from the true ground under each pixel with an oblique coast.
+  - Placed with the right line times, it is `consistent`, with a 95th percentile under 2 km.
+  - Placed with line times two seconds late, about 14 km along the track, it is `unverified`.
+  - A feature placed off-centre lands where its position says. Flipping either axis of the positions fails that test.
+
+*Rejected: inferring per-row times from the pass window and the line count.* It would place an image whose timing nobody measured, and the error would look like a property of the orbit.
+
+*Rejected: SatDump's own GCPs as the placement.* SatDump writes no GCP file by default; it computes them from its projection settings. Taking them would make the cross-check compare the decoder with itself.
+
+---
+
+## D-395 — A physical receiver confirms tuning and sample flow before listening
+
+**2026-12-15 · proposed** · *Stage 40. Extends D-120, D-123, D-124 and D-127.*
+
+The station can select `receiver.kind = "rtl_sdr"`. The assignment sets the
+frequency. The default rate is 1,024,000 complex samples per second, with
+automatic gain and two unsigned bytes per sample. The disk guard uses the
+configured rate and refuses an explicit estimate below the resulting write rate.
+A replay file cannot be configured on this receiver.
+
+The program writes directly to a new recording in the capture folder.
+A successful launch alone would allow a heartbeat to claim listening while
+the program was still opening the device, or after a failed tune. For this
+receiver, allow a bounded startup check of up to three seconds on the loop.
+Both the rate and frequency must be confirmed on stderr and samples must
+arrive. A missing confirmation refuses the pass. The operator can check the
+log against the installed program before commissioning.
+
+Each poll checks the process and recording. An exit, lost file, shrinkage
+or three seconds without growth observed across polls ends listening.
+SIGINT requests a clean stop. The receiver and decoder share bounded group
+cleanup. A forced stop or an incomplete I/Q pair marks the capture interrupted.
+The sample count comes from whole pairs on disk. D-122 still derives timing
+and the outcome. Normal interpreter exit also stops an active receiver and
+leaves the manifest for D-123 recovery.
+
+Tests use simulated samples and a stand-in process. The physical receiver
+still needs a recorded commissioning run with the installed rtl_sdr build.
+
+---
+
+## D-396 — SatDump runs on the recording and declares selected files
+
+**2026-12-15 · proposed** · *Stage 40. Extends D-124, D-128 and D-176.*
+
+Keep the live recording independent of demodulation. A slow decode can run
+alongside the next capture, and the same samples can be replayed after a crash
+or a change of decoder. The operator installs SatDump separately. The
+`meridian-satdump` wrapper starts its offline Meteor-M LRPT pipeline inside
+the decoder's process group, so the station timeout covers both programs.
+
+The operator lists the exact product kinds and paths to retain. The wrapper
+requires whole I/Q pairs, an empty output directory, a successful exit and
+every named file present, nonempty and inside that directory. Only then does
+it publish the report by rename. A catalogue can exist with no usable frames.
+Until a real pass validates a reader, omit counts, detection times and signal
+measurements. D-122 reports the pass as `aborted` and D-176 keeps its products.
+Tests use a simulated recording and stand-ins for both external programs.
+
+Offline replay resolves input paths before the decoder changes directory.
+Its capture folders and capped product store both belong to the replay.
+Reusing the live store here could evict a station's only copy of a product.
+A fresh workspace also prevents recovery from handing over an older replay.
+
+---
+
+## D-397 — The station service runs under its own account
+
+**2026-12-15 · proposed** · *Stage 40. Applies D-023, D-024, D-123 and D-127.*
+
+A station is installed independently of the platform. Its systemd unit uses
+the client alone in a virtual environment, a root-owned configuration file and
+a private state directory. A device rule grants the service account access to
+the receiver. The service needs no elevated capabilities and stops all child
+processes together. On the next start the manifests drive recovery.
+
+The service runs an already registered station. Exit 1 or 2 needs an operator
+to inspect the configuration or credentials. Retrying a revoked token or
+registering on every restart would hide that failure. Other failures trigger
+a restart after fifteen seconds. The commissioning example retains recordings
+for offline validation and uses D-396's catalogue as its only declared file.
+
+---
+
 ## D-400 — The seventy-two hour run moves from the Pi to a fresh arm64 cloud host, run once under a spending cap and then deleted
 
 **2026-12-15 · proposed, for the team to accept** · *`docs/OPERATIONS.md` § The 72-hour acceptance run; `deploy/cloud/aws/README.md` § A host for the 72-hour run, `deploy/cloud/aws/deadline-{trust,policy}.json`; `docs/ACCEPTANCE.md`; `docs/SCALE-AND-FAULTS.md` § The long run; `docs/SOFTWARE-IMPLEMENTATION-ROADMAP.md` Stage 41; `README.md`. Amends D-198 and D-257 on where the run is done; changes no code.*
@@ -7841,6 +8064,44 @@ Keep the generators and tests in `hardware/` and generated meshes in `data/`.
 A separate design environment keeps CAD out of all four distributions. Passing
 a fit check says nothing about a printed clamp's strength, enclosure weather
 resistance, antenna tuning or measured yield. Those need the actual parts.
+
+---
+
+## D-406 — A picture Meridian's own station received is published beside the archives' as a scene of its own class, one per published area it covers, saying which reception it came from and how well it is placed
+
+**2026-12-15 · proposed** · *`ingest/src/meridian_ingest/imagery/{model_checks,model_manifest,model_reception}.py`; `platform/src/meridian/api/public/models/imagery.py`; `tests/unit/{test_imagery_endpoint_models,test_imagery_model,test_public_privacy}.py`; `docs/THREAT-MODEL.md` §7; Stage 40. Settled with Codex as S-7 on the board. Applies D-371, D-373, D-376, D-378, D-394, rule 5 and rule 8.*
+
+Stage 38's gallery has a first section, *Received by Meridian*, that says in words there is nothing in it yet. Stage 40 places a received LRPT picture on the ground (D-394). This entry settles how such a picture becomes a published scene. Stage 38's pipeline is extended rather than duplicated: the manifest, the index, the API and the viewer already do everything a scene needs, and a second pipeline would need its own of each.
+
+**Decision.**
+- **A fourth source class, `received`, with one source, `meridian_received`.** The gallery's first section lists exactly that class. It has no classification layer, so its cloud fraction is null and its cloud method says why, as GIBS's does (D-372); it never enters an archive's cloud ranking.
+- **One scene per published area the pass covered,** not one picture of the whole swath. The pass is placed once; its swath is then warped straight onto each area's box, on the grid Stage 38 gives an archive scene there (D-373), so the viewer, graticule, markers and caption work unchanged. An area the swath covers less than half of, by area, is skipped. Every scene of one pass carries the same reception, so they can be told apart from a second station's pass at the same minute.
+- **The manifest states the reception, and only a received scene's does.**
+  - `reception` holds the station's public id, the assignment id, the observation id (text, `ob_` and twelve hex digits, derived from the assignment and revision by D-027, so it changes with each revision) and the revision, the reception verdict as stored for that revision (probability usable, the model's route, the method) or null when it has none yet, and the placement: the coastline check's verdict and reason, matches and misses, median and 95th-percentile offsets, strips covered, the decoder's own offset or null, where the line times came from, and the element set's epoch.
+  - **A received scene's manifest is `imagery-manifest-2`:** version 1's fields and `reception`. Every other scene's stays `imagery-manifest-1` with no new field, so none of the scenes already published changes by a byte and `imagery verify` still reproduces each. A version 1 reader refuses a version 2 manifest whole rather than half-reading it. The schema follows the class both ways, in the publisher's records and in the API's models.
+  - **Missing evidence is null, never zero** (D-394): an unverified placement with no match states no offsets; the decoder's offset is null until a decoder exports one.
+- **Inputs pin everything the scene is rebuilt from:** the product by the digest the products volume files it under, the observation revision and its verdict, the element set, and as for any scene the coastline reference, template and areas summary. `imagery verify` rebuilds a received scene from those and a database snapshot, dispatching on the schema; it never reads the current rows, which may have moved on.
+- **What is published.** Only a measured reception is published; whether it is measured is read from the observation and its declarations, never from the product file, whose first writer proves nothing (D-392). An image that could not be placed (no valid line times, D-394) is not a scene; its reason stays with the observation. A placed but `unverified` image is published, with the warning beside it as prominent as the picture.
+- **Where it runs.** The `ingest-imagery` job builds received scenes, with the products volume mounted read-only and a consistent database snapshot for the observation, verdict and element set.
+- **Order of deployment.** An index holding a class a reader does not know is refused whole, so the platform's readers ship before the first received scene is published, and publishing received scenes is off until an operator turns it on.
+- **The privacy review covers it** (D-210, `THREAT-MODEL.md` §7). The station, observation and revision are what `/api/v1/observations` already publishes; the picture is cut to a published area's box. The verdict's probability is new to the public API, and says how usable a reception was, not where or whose.
+
+- **A received scene's own source, caption and licence.** `RECEIVED_SOURCE` is not an archive, so it is a kind of its own (`ReceivedSource`) beside the STAC and GIBS ones; the archive pipeline keeps a type that means "an archive" and only a finished scene may carry either. Its caption is `imagery-caption-received-1`, pinned by digest as every template is (D-303): who received it, from which satellite, instrument and channel, when; the placement next, and an `unverified` one before anything else is said; the area and pixel size; the decoder's offset or that none was compared; the reception verdict or that none exists yet; the markers in `imagery-caption-1`'s own words; and that it is Meridian's reception, not an archive's. The pixels are licensed CC BY 4.0, as Meridian's evidence dataset is (D-313): they are the project's own reception of an open broadcast, and no archive's terms apply.
+- **The coastline map is an input** (`coastline`), by digest, as Codex asked: a placement verdict cannot be reproduced against a different map.
+
+- **Publishing keeps receptions apart and revisions current** (Codex). What the gallery shows one picture of is, for an archive scene, its area, source and acquisition; for a received scene, its area, station and assignment: the assignment, not the observation id, because the id changes with each revision. So two stations' passes in the same second stay two pictures, and a new revision, or a corrected verdict at the same revision, replaces its old picture. An older revision published after a later one is refused under the publishing lock, so revisions arriving out of order leave the later one shown. A received scene is "already shown" only when its whole manifest is the same: a new coastline map or element set behind the same picture is a new scene, since its placement was measured against something else (rule 8). Archive scenes keep their rule (files, caption and markers).
+- **Both readers hold a received manifest to what makes it one** (Codex). The ingest model and the API's model each refuse a received scene that is simulated, has another source id, states a cloud fraction, or is not pinned to its product, element set, observation and coastline map; a consistent placement without a match and its offsets; and, in the API, an archive manifest with a `reception` field even when null. `ReceivedPass` takes the observation's flag from its caller with no default, and refuses anything but `False`. Times in captions are converted to UTC before they are written. Both also refuse an observation id that is not migration 0005's derivation of its assignment and revision; a received manifest that does not cite its product, element set, observation, coastline map, areas summary and caption template exactly once each, the template by its own pinned digest; and a `consistent` placement below the coastline check's own bar (20 matches, 3 of 5 strips, a 95th percentile within 10 km), which ingest and the API state once each and a test holds equal.
+- **The markers cite the file they were read from** (Codex). Annotation reads the areas summary's changes from bytes it checks against the digest the scene cites, and refuses an area that is not the one the summary publishes under its id; the received builder checks the area before warping. This covers archive scenes as well, whose builder read the summary the same way.
+- **`imagery verify` does not claim to rebuild a received scene yet.** A rebuild reads the decoder's line times from the product, and that reader waits for station 001's first decoded pass (D-394). Until it lands, verify refuses a received scene and says why; its files are still checked against the manifest by the API on every read (D-376).
+- **The switch comes with the job that publishes.** Nothing publishes a received scene until the job that selects measured receptions, reads their products and places them exists, and it is built with the reader. Its switch, off by default, is part of that job; a setting nothing reads would be a promise with nothing behind it.
+
+- **The gallery's first section lists them.** *Received by Meridian* shows received scenes as cards, apart from the archive's and from the demonstration's, and says in words that there are none until there are; an area's page shows its latest received scene apart as well. A card names the satellite, instrument and that Meridian received it, and states its placement where an archive card states cloud. The listing carries the placement's verdict alone (`placement`, null for an archive scene), so a card can warn without opening the manifest. An `unverified` card and viewer say so above the caption, in a bordered warning: a reader who trusts that picture's graticule is misled by every marker on it. The viewer labels it as received, never as archive imagery, and adds who received it (the station, linked; the observation, its revision and assignment), the reception verdict or that none exists, the coastline evidence with every missing offset said as "not measured", the decoder's offset or that none was compared, and the element set used. The gallery reads the received class on its own as well as the mixed first page, and takes received scenes from that page alone, so a received scene past the mixed page is still shown and a replaced one never shows beside its replacement, and its empty text says none is *published* rather than that none was received: an image that could not be placed is never published. The decoder refuses a received scene in the archive schema and the reverse, and a received card without its placement. A download of an unverified scene says it opens where its unverified placement puts it. The front warms both new requests.
+
+**Built so far.** The class, the input kinds, the reception record, both schemas and the API's models; the received source, caption and the builder (`meridian_ingest.imagery.received`), which places a pass once and renders one scene per area it covers at least half of, through Stage 38's own drawing, marking and rendering; publishing's rules for received scenes; verify's refusal; the gallery's section and the viewer's reception. Tested on the georeferencing fixture pass, through the API to the page. The job, its switch and verify's rebuild come with the decoder's reader.
+
+*Rejected: one scene per pass, the whole swath.* About 2,000 km across, it fits no published area's viewer, graticule or markers, and would show far more ground than any area publishes.
+
+*Rejected: `imagery-manifest-1` with an optional `reception`.* It was the first proposal, and it does keep archive manifests unchanged. But a reader written for version 1 would then read a received manifest as an archive one if it ignored the class, and verify has to dispatch on something; a schema of its own makes both explicit (Codex).
 
 ---
 
@@ -8261,7 +8522,16 @@ All four questions carried from `MSP-SPEC.md` §9 are now resolved.
 | D-383 owner reads, from the session's station | `platform/src/meridian/api/owner/{station,reports,losses,receptions}.py`; `platform/src/meridian/api/models/owner.py`; `dashboard/src/{Owner,OwnerRecords}.tsx`, `dashboard/src/{owner,ownerRecords}.ts`; `tests/integration/test_owner_{sessions,reports}.py`; `tests/integration/test_public_losses_endpoint.py` |
 | D-384 maintenance windows, left undecided by the scheduler | `deploy/migrations/sql/0033_owners.sql`; `platform/src/meridian/store/maintenance.py`; `platform/src/meridian/scheduler/{candidates,run}.py`; `platform/src/meridian/api/owner/maintenance.py`; `tests/integration/test_schedule_run.py`; `tests/integration/test_owner_sessions.py` |
 | D-385 a window takes back held work, never the station's miss | `platform/src/meridian/store/{maintenance,revocations}.py`; `platform/src/meridian/scheduler/reissue.py`; `tests/integration/test_schedule_run.py` |
+| D-390 a station registers from its own command | `client/src/meridian_client/{register_station,station_profile,station_config,station}.py`; `client/pyproject.toml`; `docs/OPERATIONS.md`; `deploy/station/station.toml.example`; `tests/unit/{test_register_command,test_register_rtl_sdr,test_station_profile}.py` |
+| D-391 registering again is safe in every state | `client/src/meridian_client/{register_station,credentials}.py`; `tests/unit/{test_register_command,test_credentials}.py`; `tests/msp_conformance/test_register_command.py` |
+| D-392 a declared product's bytes sent to the platform itself, by hash (MSP 0.4) | `platform/src/meridian/api/msp/products.py`; `platform/src/meridian/observations/received_products.py`; `platform/src/meridian/store/product_blobs.py`; `deploy/migrations/sql/0034_product_transfer.sql`; `tests/msp_conformance/test_products_endpoint.py`, `tests/unit/test_received_products.py` |
+| D-393 the client sends a product once acknowledged, one per tick, when told to | `client/src/meridian_client/product_uploads.py`; `client/src/meridian_client/station_loop.py`; `client/src/meridian_client/station_config.py`; `tests/unit/test_product_uploads.py` |
+| D-394 a received image placed from the orbit flown and nominal nadir; its error measured | `platform/src/meridian/orbit/scan_geometry.py`; `ingest/src/meridian_ingest/imagery/{coastline,swath}.py`; `tests/unit/{test_scan_geometry,test_imagery_coastline,test_imagery_swath}.py` |
+| D-395 physical RTL-SDR capture | `client/src/meridian_client/reception/{rtl_sdr,process_group,subprocess_decoder}.py`, `station_config.py`, `station_wiring.py`, `tests/unit/test_rtl_sdr.py` |
+| D-396 offline SatDump wrapper and replay isolation | `client/src/meridian_client/{satdump,replay}.py`, `client/pyproject.toml`, `tests/unit/{test_satdump,test_station_runners}.py`, `ATTRIBUTION.md` |
+| D-397 station service and commissioning | `deploy/station/{meridian-station.service,station.toml.example}`, `docs/OPERATIONS.md`, `tests/unit/test_rtl_sdr.py` |
 | D-402 fixed station bench proposals | `hardware/`, `ATTRIBUTION.md` |
+| D-406 a received picture published as its own class, one scene per area, with its reception | `ingest/src/meridian_ingest/imagery/{model_checks,model_manifest,model_reception,sources,caption_received,received,publish}.py`; `platform/src/meridian/api/public/models/imagery.py`; `tests/unit/{test_imagery_endpoint_models,test_imagery_received}.py`; `dashboard/src/{imageryReception.ts,SceneReception.tsx,Imagery.tsx}` |
 
 **On the joint review.** `MSP-SPEC.md` required a joint review by all three team members before Phase 1 implementation began. That review did not take place as a meeting. D-012 through D-022 were written instead: every gap the review would have been convened to find is recorded above with its reasoning and its rejected alternative, and the specification is frozen at 0.1 by that written record.
 

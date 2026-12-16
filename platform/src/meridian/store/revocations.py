@@ -106,6 +106,7 @@ def reinstate_named(
     it, whatever it did before. Never one its owner's maintenance window took
     back (D-385): the owner said the station would be away, and withdrawing the
     window gives the pass back through the scheduler, not through the station.
+    A standing window also blocks work revoked earlier for another reason.
     Only while the window has not closed, and
     only where nothing newer claims it — no later decision about the pass,
     and no live assignment of the station whose window overlaps this one's.
@@ -126,6 +127,13 @@ def reinstate_named(
                   and a.revoked_reason <> 'maintenance'
                   and a.end_at > %s
                   and a.assignment_id = any(%s)
+                  and not exists (
+                    select 1 from maintenance_windows m
+                    where m.station_id = a.station_id
+                      and m.withdrawn_at is null
+                      and m.starts_at < a.end_at
+                      and m.ends_at > a.start_at
+                  )
                   and not exists (
                     select 1 from assignments later
                     where later.pass_id = a.pass_id

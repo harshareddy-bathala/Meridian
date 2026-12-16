@@ -20,6 +20,13 @@ from datetime import UTC, datetime
 from typing import Literal
 
 MANIFEST_SCHEMA = "imagery-manifest-1"
+"""An archive scene's manifest, unchanged since Stage 38, so every published one
+still verifies byte for byte."""
+RECEIVED_MANIFEST_SCHEMA = "imagery-manifest-2"
+"""A received scene's manifest: version 1 and the ``reception`` it came from.
+A reader built for version 1 refuses it whole rather than half-reading it, and
+``imagery verify`` dispatches on it, since a received scene is rebuilt from a
+product and a reception, not from an archive's artefacts (D-406)."""
 INDEX_SCHEMA = "imagery-index-1"
 METHOD_VERSION = "imagery-1"
 """The pipeline's version, in every manifest. A change to what a scene renders
@@ -29,15 +36,39 @@ MAX_SIDE_PX = 4096
 """The longest side a stored window may have. A larger area is read from the
 nearest overview under it, never resampled by us (D-372)."""
 
-SourceClass = Literal["high_resolution", "older_record", "daily_wide"]
+SourceClass = Literal["high_resolution", "older_record", "daily_wide", "received"]
 SOURCE_CLASSES: tuple[SourceClass, ...] = (
     "high_resolution",
     "older_record",
     "daily_wide",
+    "received",
 )
-"""The public archive's classes (D-371). Images received by Meridian's own
-stations arrive with Stage 40, which adds their class; until then the gallery
-says in words that there are none."""
+"""The public archive's three classes (D-371), and ``received``: a picture one
+of Meridian's own stations received, placed from the orbit it was flown on. A
+received scene's manifest carries its reception, and only it does (D-406)."""
+
+RECEIVED: SourceClass = "received"
+RECEIVED_SOURCE_ID = "meridian_received"
+RECEIVED_TEMPLATES = {
+    "imagery-caption-received-1": (
+        "a5161db6d79f288ef1ace2acf15db2a267e7eda212d82d5e2efd3bb377e253c4"
+    ),
+}
+"""Each received caption template's fingerprint (D-375): a received scene's
+template input must name one of these by its own digest."""
+RECEIVED_ONCE = frozenset(
+    {"product", "element_set", "observation", "coastline", "template", "areas_summary"}
+)
+"""What a received manifest cites exactly once."""
+RECEIVED_INPUTS = frozenset({"product", "element_set", "observation", "coastline"})
+"""What every received scene is pinned to: the decoded product, the orbit it was
+placed with, the observation record and the coastline map it was checked on."""
+
+
+def manifest_schema(source_class: str) -> str:
+    """The manifest schema a scene of ``source_class`` is written in."""
+    return RECEIVED_MANIFEST_SCHEMA if source_class == RECEIVED else MANIFEST_SCHEMA
+
 
 AnnotationKind = Literal["fire", "area", "change", "place"]
 ANNOTATION_KINDS: tuple[AnnotationKind, ...] = ("fire", "area", "change", "place")
@@ -50,6 +81,10 @@ InputKind = Literal[
     "gazetteer",
     "areas_summary",
     "template",
+    "product",
+    "element_set",
+    "observation",
+    "coastline",
 ]
 INPUT_KINDS: tuple[InputKind, ...] = (
     "catalogue",
@@ -59,12 +94,20 @@ INPUT_KINDS: tuple[InputKind, ...] = (
     "gazetteer",
     "areas_summary",
     "template",
+    "product",
+    "element_set",
+    "observation",
+    "coastline",
 )
 """What a manifest names as an input. Each is a raw artefact, a published file
 or a template, named by its digest, so a scene can be rendered again from the
 same inputs and land on the same directory (rule 8). ``classification`` is a
 window of the product's own cloud verdicts, which the cloud fraction is
-counted from again; ``scene`` is a display window or tile, which is drawn."""
+counted from again; ``scene`` is a display window or tile, which is drawn.
+A received scene names instead the ``product`` its pixels came from, by the
+digest the products volume files it under; the ``element_set`` it was placed
+with; the ``observation`` revision whose reception it shows; and the
+``coastline`` map its placement was checked against (D-406)."""
 
 REQUIRED_FILES = ("scene.tif", "scene.png", "scene.pgw", "display.png")
 """The four files every scene publishes beside its tiles."""

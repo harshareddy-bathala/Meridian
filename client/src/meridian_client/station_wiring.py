@@ -19,6 +19,7 @@ import httpx
 from meridian_client.credentials import StationCredentials
 from meridian_client.held_assignments import AssignmentRecord
 from meridian_client.observation_queue import ObservationQueue
+from meridian_client.product_uploads import UploadQueue, Uploads
 from meridian_client.reception.capture_folder import CaptureFolders
 from meridian_client.reception.null_rotator import NullRotator
 from meridian_client.reception.product_store import ProductStore
@@ -27,6 +28,7 @@ from meridian_client.reception.reception_executor import (
     ReceptionExecutor,
     ReceptionSetup,
 )
+from meridian_client.reception.rtl_sdr import RtlSdrReceiver
 from meridian_client.reception.subprocess_decoder import SubprocessDecoder
 from meridian_client.reception.synthetic_receivers import (
     FileReplayReceiver,
@@ -53,10 +55,11 @@ def build_receiver(config: StationConfig, clocks: StationClocks) -> Receiver:
         clocks: Where the receiver reads "now".
 
     Returns:
-        A simulated receiver, or one replaying the recordings the configuration
-        named. Neither hears the sky, and the executor is what refuses that
-        pairing for a station that is not simulated (D-125).
+        The physical, replay or simulated receiver. Only the physical
+        receiver can work for a measured station (D-125).
     """
+    if config.receiver.kind == "rtl_sdr":
+        return RtlSdrReceiver(clocks, sample_rate_hz=config.receiver.sample_rate_hz)
     if config.receiver.kind == "replay":
         return FileReplayReceiver(config.receiver.recordings, clocks)
     return SimulatedReceiver(clocks, sample_rate_hz=config.receiver.sample_rate_hz)
@@ -81,10 +84,19 @@ def build_setup(config: StationConfig, clocks: StationClocks) -> ReceptionSetup:
         policy=config.policy,
         disk=config.disk,
         keep_recordings=config.keep_recordings,
-        products=ProductStore(
-            config.paths.products, max_bytes=config.products_max_bytes
-        ),
+        products=_product_store(config),
     )
+
+
+def _product_store(config: StationConfig) -> ProductStore:
+    return ProductStore(config.paths.products, max_bytes=config.products_max_bytes)
+
+
+def build_uploads(config: StationConfig) -> Uploads | None:
+    """Where declared products wait to be sent, if this station sends them (D-393)."""
+    if not config.upload_products:
+        return None
+    return Uploads(UploadQueue(config.paths.uploads), _product_store(config))
 
 
 def build_executor(
@@ -155,4 +167,5 @@ def build_loop(
         AssignmentRecord(config.paths.held_assignments),
         build_executor(config, credentials, clocks),
         ObservationQueue(config.paths.outbox),
+        uploads=build_uploads(config),
     )

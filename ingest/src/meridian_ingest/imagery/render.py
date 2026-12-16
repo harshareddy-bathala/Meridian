@@ -42,7 +42,7 @@ from meridian_ingest.imagery.display import display_png
 from meridian_ingest.imagery.encode import png_bytes, webp_bytes, world_file
 from meridian_ingest.imagery.model import Annotation, Bounds, PublishedFile
 from meridian_ingest.imagery.scene import WGS84, Scene, compose
-from meridian_ingest.imagery.sources import ImagerySource
+from meridian_ingest.imagery.sources import SceneSource
 from meridian_ingest.imagery.webmercator import (
     TILE_PX,
     tile_bounds,
@@ -76,7 +76,7 @@ _COG_OPTIONS = {
 class RenderedScene:
     """What was written, and the facts about the picture a manifest states."""
 
-    source: ImagerySource
+    source: SceneSource
     acquired_at: datetime
     bounds: Bounds
     pixel_size_deg: tuple[float, float]

@@ -195,8 +195,12 @@ def _require_inside(output_dir: Path, relative: PurePosixPath) -> None:
     A link out of the directory would have the station keep, and declare, a file
     the decoder was never given (D-176).
     """
-    root = output_dir.resolve()
-    target = (root / relative).resolve()
+    try:
+        root = output_dir.resolve()
+        target = (root / relative).resolve()
+    except (OSError, RuntimeError) as exc:
+        # Python 3.11 raises RuntimeError for a symlink loop.
+        raise DecodeReportError(f"cannot resolve product {relative}") from exc
     if not target.is_relative_to(root):
         raise DecodeReportError(f"product {relative} leaves the output directory")
     if not target.is_file():
@@ -365,7 +369,7 @@ def _product(value: object) -> DeclaredProduct:
         raise DecodeReportError(
             f"a product's kind must be a short lowercase token, not {kind!r}"
         )
-    if not isinstance(path, str) or not path or "\\" in path:
+    if not isinstance(path, str) or not path or "\\" in path or "\0" in path:
         raise DecodeReportError(
             f"a product's path must be a relative path, not {path!r}"
         )

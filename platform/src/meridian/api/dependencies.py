@@ -17,7 +17,8 @@ the same shape ``api/versioning.py`` already uses for ``MSP-Version``.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager
 from datetime import UTC, datetime
 from typing import cast
 
@@ -29,8 +30,10 @@ from meridian.registry.psycopg_registry import PsycopgRegistry
 from meridian.store.stations import Connection
 
 __all__ = [
+    "ConnectionLease",
     "get_authenticated_station_id",
     "get_connection",
+    "get_connection_lease",
     "get_settings",
     "parse_bearer_token",
 ]
@@ -55,6 +58,21 @@ def get_connection(request: Request) -> Iterator[Connection]:
     """
     with request.app.state.pool.connection() as conn:
         yield conn
+
+
+ConnectionLease = Callable[[], AbstractContextManager[Connection]]
+"""Borrows a connection for one ``with`` block and returns it, committed."""
+
+
+def get_connection_lease(request: Request) -> ConnectionLease:
+    """Borrow connections briefly, between the slow parts of one request.
+
+    For a route that must not hold a connection while it waits on the network:
+    ``PUT /msp/v0/products`` reads megabytes from a station's uplink, and holds a
+    connection only to authenticate before and to record after (D-392). Each
+    ``with lease() as conn`` commits on leaving, as ``get_connection`` does.
+    """
+    return cast(ConnectionLease, request.app.state.pool.connection)
 
 
 def get_settings(request: Request) -> Settings:

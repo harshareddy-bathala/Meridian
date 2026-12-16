@@ -1,6 +1,6 @@
 # Meridian Station Protocol (MSP)
 
-**Version 0.3**
+**Version 0.4**
 
 An open protocol for satellite ground stations to join a scheduling network.
 
@@ -369,7 +369,7 @@ Station → platform, after every attempt — **including failures**.
 
 `not_attempted` carries no `decode` block and none of the three fields above: a station that never began measured nothing. The rules on `signal.detected` are unchanged: `decoded` and `signal_no_decode` still require a detection with its `first_detection_at`. **A station that decoded frames but cannot say when its first detection happened reports `aborted`**, with its `decode` block and no `signal` block. The timing measurement admits no guessed instant (`docs/DECISIONS.md` D-103, D-117).
 
-`products` carries **metadata only** — `kind`, `uri`, `sha256`, and whatever else the product type warrants. The platform stores the array as submitted. An element whose `kind` is a non-empty string and whose `sha256` is 64 hexadecimal digits is also recorded as a product, with its `size_bytes` where that is a whole number. Any other element is kept as sent and is not an error. The reference client declares only files it holds, as `{kind, uri, sha256, size_bytes}` with a `uri` of `station:products/<sha256>`. That uri means the reporting station holds the file; it is not an address anyone can fetch (`docs/DECISIONS.md` D-176). **MSP 0.x defines no transfer mechanism**; a station with nowhere to put an artefact omits the array entirely, which is valid. When transfer is defined it will be a pre-signed PUT to object storage, off the MSP path, rather than an inline upload — a waterfall is megabytes and this protocol's request bodies are sized for a microcontroller (`docs/DECISIONS.md` D-029).
+`products` carries **metadata only** — `kind`, `uri`, `sha256`, and whatever else the product type warrants. The platform stores the array as submitted. An element whose `kind` is a non-empty string and whose `sha256` is 64 hexadecimal digits is also recorded as a product, with its `size_bytes` where that is a whole number. Any other element is kept as sent and is not an error. The reference client declares only files it holds, as `{kind, uri, sha256, size_bytes}` with a `uri` of `station:products/<sha256>`. That uri means the reporting station holds the file; it is not an address anyone can fetch (`docs/DECISIONS.md` D-176). The bytes never travel in this body: a waterfall is megabytes and this protocol's request bodies are sized for a microcontroller (`docs/DECISIONS.md` D-029). A station that can send them does so afterwards, one product per request, under §4.5. A station with nowhere to put an artefact omits the array entirely, which is valid.
 
 Response is an acknowledgement:
 
@@ -380,6 +380,35 @@ Response is an acknowledgement:
 `observation_id` is stable and derived from the assignment and revision, so **a resubmission that changes nothing returns the identical id** — the queued-retry case of §6 is idempotent all the way out to the acknowledgement. It is `ob_` followed by twelve hexadecimal characters; the example above is the real id for `as_44b2` revision 1, and is regenerable. It is an opaque string; do not parse it.
 
 `superseded` is `true` when the platform already held an observation for this assignment and this submission replaced it as the current one. A station that resubmits after a period offline can log the difference; a constrained client may ignore the field entirely.
+
+### 4.5 `product` (0.4)
+
+A station may send the bytes of a product it declared, after the observation that declared it was acknowledged. **Optional:** a station that never sends one is fully conformant, and its products stay declared as held by the station.
+
+```
+PUT /msp/v0/products/<sha256>
+Authorization: Bearer <token>
+Content-Type: application/octet-stream
+Content-Length: <size_bytes>
+
+<the product's bytes>
+```
+
+`<sha256>` is the product's hash as 64 lowercase hexadecimal digits, as it was declared. The body is the raw bytes, never JSON and never encoded, and `Content-Length` is required (§6). The platform keeps them only when **all** of these hold, and otherwise keeps nothing:
+
+- this station declared a product with that sha256 in one of its own observations; a product another station declared is answered exactly as one nobody declared, `unknown_product`;
+- the body is exactly the declared `size_bytes`, or, where the declaration gave none, exactly its `Content-Length`; otherwise `malformed`;
+- the body's sha256 is the one in the path; otherwise `hash_mismatch`.
+
+The acknowledgement:
+
+```json
+{ "sha256": "9f2c…", "size_bytes": 4718592 }
+```
+
+**`201` when this request stored the bytes, `200` when the platform already held them.** The body is the same either way. A product is named by its hash, so a resend is idempotent: the platform may answer it without reading the body. A station resends until it has either acknowledgement, as it does an observation (§6); `unknown_product` and `hash_mismatch` are final for that product, and resending the same bytes will not change them. Only a `200` or `201` whose body names the hash and byte count the station sent is an acknowledgement. Anything else, including a proxy's page, is not, and the station sends again later.
+
+The platform keeps the bytes content-addressed and records that it holds them; it serves them to nobody under MSP. A platform that keeps no products answers every upload `unknown_product`.
 
 ---
 
@@ -425,6 +454,8 @@ Two flat string fields. No nesting, no arrays, no optional members. A microcontr
 | `unsupported_version` | 400 | `MSP-Version` outside the supported range (§7) |
 | `rate_limited` | 429 | Too many requests |
 | `server_error` | 500 | Fault on the platform side; the station should retry |
+| `unknown_product` | 404 | This station declared no product with that sha256 (§4.5, 0.4) |
+| `hash_mismatch` | 422 | The bytes sent are not the product named (§4.5, 0.4) |
 
 Beyond that:
 
@@ -441,6 +472,7 @@ A request over its limit is rejected as `malformed` before the body is parsed.
 |---|---|
 | `register`, `heartbeat`, `time` body | 64 KiB |
 | `observations` body | 256 KiB |
+| `products` body, one product | 64 MiB |
 | `health` object, serialised | 4 KiB |
 | `doppler_samples` | 512 entries |
 | `snr_samples` | 512 entries |
@@ -453,7 +485,7 @@ These are stated in the protocol rather than left to the deployment because a st
 
 ## 7. Versioning
 
-`MSP-Version: 0.3` header on every request. The platform supports the current major version and one previous. Breaking changes increment the major version.
+`MSP-Version: 0.4` header on every request. The platform supports the current major version and one previous. Breaking changes increment the major version.
 
 **The current minor is 0.3, and 0.1 and 0.2 are still accepted.**
 - **0.2** added one optional field to `register` (§4.1). That is additive, which this section says is a minor bump, so a 0.1 station omits the field, receives the default, and needs no change — see `docs/DECISIONS.md` D-082. This was the rule's first real exercise rather than a hypothetical.
@@ -467,13 +499,14 @@ The header carries `major.minor`; the path carries the major only, so `MSP-Versi
 
 ## 8. Reference binding
 
-HTTP/1.1, JSON bodies, four endpoints:
+HTTP/1.1, JSON bodies, four endpoints, and one optional fifth:
 
 ```
 POST /msp/v0/register
 POST /msp/v0/heartbeat      → assignments
 POST /msp/v0/observations
 GET  /msp/v0/time           → server time, for clock offset estimation
+PUT  /msp/v0/products/<sha256>   optional (0.4): a declared product's raw bytes
 ```
 
 `GET /msp/v0/time` takes no body and returns one field:
@@ -484,7 +517,7 @@ GET  /msp/v0/time           → server time, for clock offset estimation
 
 **It is unauthenticated.** A station that has lost its token still needs to establish clock offset before re-registering, and the response contains nothing that is not already public. It touches no database and is the cheapest endpoint in the system.
 
-Four endpoints is deliberate. A protocol a student can implement on a microcontroller in an afternoon is more likely to be adopted than a complete one.
+Four endpoints is deliberate. A protocol a student can implement on a microcontroller in an afternoon is more likely to be adopted than a complete one. The fifth is optional for that reason: a station that cannot hold a product cannot send one, and loses nothing by leaving it out.
 
 ---
 
@@ -494,7 +527,7 @@ Four endpoints is deliberate. A protocol a student can implement on a microcontr
 
 | | Question | Resolution |
 |---|---|---|
-| **O-1** | Product upload inline or pre-signed URL? | Metadata only in 0.x; pre-signed PUT off the MSP path when the `products` table lands. Inline cannot fit under a body size a microcontroller can buffer — §4.4, D-029 |
+| **O-1** | Product upload inline or pre-signed URL? | Never inline: it cannot fit under a body size a microcontroller can buffer (§4.4, D-029). From 0.4, an optional raw PUT of one declared product to the platform itself, not a pre-signed URL to object storage (§4.5, D-392) |
 | **O-2** | Push assignments, or is heartbeat polling sufficient? | Polling, for all of 0.x. Push needs an inbound port or a persistent socket; most stations have neither — §4.2, D-030 |
 | **O-3** | How should a station report a partial horizon obstruction it already knows about? | Optional `horizon_mask` per capability. It constrains scheduling and never becomes training data; the learned horizon informs the yield prediction instead, since as a constraint it could never come down — §4.1, D-031, D-175 |
 | **O-4** | Cap `doppler_samples`, or transmit a compressed curve fit? | Capped at 512 by count. The samples are the raw measurement; fitting at ingest destroys the residual the analysis needs — §4.4, D-032 |
@@ -528,3 +561,5 @@ Four endpoints is deliberate. A protocol a student can implement on a microcontr
 *Version 0.2, 2026-08-12: `location_precision_decimals` added to `register` (§4.1, D-082). The first change since the freeze to add a field rather than clarify one, and therefore the first to move the version — additively, under §7's own rule, so every 0.1 station keeps working untouched.*
 
 *Version 0.3, 2026-09-14: optional reception evidence added to `observation` — `noise_floor_dbfs`, `receiver_gain_db` and `snr_samples` in `signal`, and a `decode` block (§4.4, §6, D-103, D-117). Proposed as the evidence the reception verdict and loss diagnosis need, and accepted for Stage 13, where the decoder integration first produces it (D-116). Additive again: no field a 0.2 station sends means anything different.*
+
+*Version 0.4, 2026-12-15: product transfer (§4.5, D-392). A station may send the raw bytes of a product it declared, by its hash, to `PUT /msp/v0/products/<sha256>`; two error codes and a body limit come with it (§6). Additive: the endpoint is optional, and nothing a 0.3 station sends means anything different. The platform is the store, not object storage reached by a pre-signed URL as D-029 had expected, because no external service may be on the path between a station and the record of what it received.*

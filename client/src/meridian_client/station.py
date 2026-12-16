@@ -99,8 +99,8 @@ def _start(args: argparse.Namespace) -> str | None:
     credentials = load_credentials(config.paths.credentials)
     if credentials is None:
         raise _RefusedError(
-            f"no station is registered in {config.paths.state_dir}: register one "
-            "with an invite before running it"
+            f"no station is registered in {config.paths.state_dir}: register it "
+            f"first with meridian-register --config {args.config}"
         )
     return _run(config, credentials, args.ticks)
 

@@ -216,8 +216,17 @@ What a station declared it holds from one reception — a waterfall, an image, d
 
 - **Producer:** observation ingest, from each element of `products_json` with a non-empty `kind` and a 64-hex `sha256`, in the transaction that writes the revision. Migration `0023` backfilled every earlier observation by the same rule. The reference client declares only files its decoder named and its product store holds.
 - **Consumers:** the public observation list, which serves kind, hash and size, never `uri`; the raw snapshot's `products.jsonl`, without `uri` — though the snapshot's `observations` still carry it inside `products_json`, verbatim, and a raw snapshot is private; Stage 30's evidence dataset, by hash.
-- **No transfer.** MSP 0.x defines none (D-029); `uri` is `station:products/<sha256>` for the reference client, meaning held by the station, not fetchable. An element outside the rule stays in `products_json` and gets no row.
+- **Where the bytes are.** `uri` is `station:products/<sha256>` for the reference client, meaning held by the station, not fetchable. Since MSP 0.4 a station may also send the bytes, and `product_blobs` records that the platform holds them (D-392). An element outside the rule stays in `products_json` and gets no row.
 - **Retention:** as long as the observation it belongs to — never dropped. The bytes live on the station under its store's cap, oldest evicted first, and an eviction is not reported.
+
+### `product_blobs`
+The products whose bytes the platform holds, one row per hash (migration `0034`, D-392).
+
+`(sha256, size_bytes, station_id, simulated, stored_at)`. `station_id` and `simulated` are the first sender's, from that station's own declaration in `products`.
+
+- **Producer:** `PUT /msp/v0/products/<sha256>`, after the bytes are on disk under `<PRODUCTS_DIR>/<hex[0:2]>/<hex>` and checked against the hash. A station may send only a product it declared. A resend writes nothing.
+- **Consumers:** the upload endpoint itself, to answer a resend; Stage 40's imagery step, which reads the file the row names. Nothing serves the bytes.
+- **Retention:** open (D-135). The files are not in the database dump.
 
 ### `horizon_profiles`
 A station's horizon by azimuth bin: what a capability's mask **declared**, and what the station's detections **learned**. Two `source` values, never merged (D-031, D-174).

@@ -48,6 +48,7 @@ __all__ = [
     "OBSERVATIONS_RATE",
     "OWNER_CLIENT_RATE",
     "PLAN_CLIENT_RATE",
+    "PRODUCTS_RATE",
     "PUBLIC_CLIENT_RATE",
     "SIGN_IN_RATE",
     "RateLimitMiddleware",
@@ -61,6 +62,10 @@ HEARTBEAT_RATE = Rate(capacity=6, per_second=1 / 10)
 
 OBSERVATIONS_RATE = Rate(capacity=20, per_second=1 / 6)
 """Per bearer token. A queue flushed after an outage drains at 10 a minute."""
+
+PRODUCTS_RATE = Rate(capacity=30, per_second=1 / 4)
+"""Per bearer token, for product uploads (D-392). A pass gives a handful of
+products; thirty at once and one every four seconds drains a day's backlog."""
 
 MSP_CLIENT_RATE = Rate(capacity=300, per_second=10)
 """Per client. A 50-station simulated fleet on one host fits inside it."""
@@ -96,12 +101,13 @@ _IMAGERY_PREFIX = "/imagery/"
 
 _MSP_PREFIX = "/msp/"
 _TOKEN_ENDPOINTS = {"/heartbeat": "heartbeat", "/observations": "observations"}
+_PRODUCTS_PATH_PART = "/products/"
 _BEARER = b"bearer "
 _UNKNOWN_CLIENT = "unknown"
 
 
 class RateLimiter:
-    """D-202's four buckets, the planner's, imagery's and the owner's two."""
+    """D-202's four, the planner's, imagery's, the owner's two and products'."""
 
     def __init__(
         self, *, clock: Clock = time.monotonic, client_header: str = ""
@@ -117,6 +123,7 @@ class RateLimiter:
         self.stores = {
             "heartbeat": BucketStore(HEARTBEAT_RATE, clock=clock),
             "observations": BucketStore(OBSERVATIONS_RATE, clock=clock),
+            "products": BucketStore(PRODUCTS_RATE, clock=clock),
             "msp": BucketStore(MSP_CLIENT_RATE, clock=clock),
             "public": BucketStore(PUBLIC_CLIENT_RATE, clock=clock),
             "plan": BucketStore(PLAN_CLIENT_RATE, clock=clock),
@@ -181,6 +188,8 @@ def _client_charges(path: str, scope: Scope, client: str) -> list[tuple[str, str
 
 def _token_endpoint(path: str) -> str | None:
     """Which per-token bucket an MSP path draws on, if any."""
+    if _PRODUCTS_PATH_PART in path:
+        return "products"
     for suffix, name in _TOKEN_ENDPOINTS.items():
         if path.endswith(suffix):
             return name

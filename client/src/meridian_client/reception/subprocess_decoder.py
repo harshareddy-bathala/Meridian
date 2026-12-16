@@ -24,7 +24,6 @@ Reference: docs/DECISIONS.md D-001, D-120, D-123, D-124.
 
 from __future__ import annotations
 
-import contextlib
 import logging
 import math
 import os
@@ -42,6 +41,7 @@ from meridian_client.reception.decode_report import (
     DecodeReportError,
     read_decode_report,
 )
+from meridian_client.reception.process_group import stop_group
 from meridian_client.reception.protocols import DecodeJob, DecodeRun, StationClocks
 
 __all__ = [
@@ -229,24 +229,8 @@ class SubprocessDecodeRun:
             return DecodeFailure(str(exc))
 
     def _stop_group(self) -> None:
-        """Terminate the decoder's process group, then kill what is left of it.
-
-        The group id is the leader's pid, because the decoder was started in its
-        own session. Linux does not reuse that id while any member of the group
-        survives, so signalling it after the leader has exited reaches the
-        stragglers and nothing else.
-        """
-        if self._process is None:
-            return
-        group = self._process.pid
-        _signal_group(group, signal.SIGTERM)
-        with contextlib.suppress(subprocess.TimeoutExpired):
-            self._process.wait(timeout=self._stop_grace_s)
-        _signal_group(group, signal.SIGKILL)
-        try:
-            self._process.wait(timeout=self._stop_grace_s)
-        except subprocess.TimeoutExpired:
-            _log.error("decoder process %d did not exit after SIGKILL", group)
+        if self._process is not None:
+            stop_group(self._process, signal.SIGTERM, self._stop_grace_s)
 
 
 class SubprocessDecoder:
@@ -360,9 +344,3 @@ def _lower_priority(pid: int, niceness: int) -> None:
         os.setpriority(os.PRIO_PROCESS, pid, niceness)
     except OSError as exc:
         _log.warning("could not lower decoder %d's priority: %s", pid, exc)
-
-
-def _signal_group(group: int, signum: signal.Signals) -> None:
-    """Send ``signum`` to a process group that may already have gone."""
-    with contextlib.suppress(ProcessLookupError, PermissionError):
-        os.killpg(group, signum)

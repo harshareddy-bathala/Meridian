@@ -19,7 +19,7 @@ describe("the first page and one scene", () => {
       HASH,
       new AbortController().signal,
     );
-    expect(asked).toEqual(["/api/v1/imagery", `/api/v1/imagery/${HASH}`]);
+    expect(asked).toEqual(["/api/v1/imagery", "/api/v1/imagery?source_class=received", `/api/v1/imagery/${HASH}`]);
   });
 });
 
@@ -58,7 +58,7 @@ describe("an area's imagery", () => {
     const asked: string[] = [];
     const fetcher = (url: string) => {
       asked.push(url);
-      const items = url.includes("daily_wide") ? [] : [sceneItem({ hash: url.includes("older") ? "b".repeat(12) : HASH })];
+      const items = url.includes("daily_wide") || url.includes("received") ? [] : [sceneItem({ hash: url.includes("older") ? "b".repeat(12) : HASH })];
       return Promise.resolve(new Response(JSON.stringify({ status: "computed", items, next_cursor: null })));
     };
     const read = await fetchAreaScenes(fetcher, 3, new AbortController().signal);
@@ -66,6 +66,7 @@ describe("an area's imagery", () => {
       "/api/v1/imagery?area=3&source_class=high_resolution&limit=1",
       "/api/v1/imagery?area=3&source_class=older_record&limit=1",
       "/api/v1/imagery?area=3&source_class=daily_wide&limit=1",
+      "/api/v1/imagery?area=3&source_class=received&limit=1",
     ]);
     expect("scenes" in read && read.scenes.map((one) => one.hash)).toEqual([HASH, "b".repeat(12)]);
   });

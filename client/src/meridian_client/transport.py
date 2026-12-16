@@ -41,21 +41,19 @@ __all__ = [
     "RetryPolicy",
 ]
 
-MSP_VERSION = "0.3"
+MSP_VERSION = "0.4"
 """The version this client speaks, sent on every request (MSP §7).
 
 Sent rather than omitted even though the platform's rule accepts any minor within
 a supported major: MSP §7 requires the header, and a client that relies on a
 server being lenient is a client that breaks against a stricter one.
 
-0.3 because this client can send MSP 0.3's reception evidence — the noise floor,
-SNR samples and ``decode`` block (D-103, D-117) — as 0.2 was because it sends
-`location_precision_decimals` (D-082). The bump is honesty about what is in the
-body, not a demand: every field it names is optional and the minor is additive,
-so this client still registers, heartbeats and reports against an older platform.
-
-What an older platform does with the evidence is ignore it, silently, so the
-platform is upgraded before the stations that send it (D-116).
+0.3 came with MSP 0.3's reception evidence — the noise floor, SNR samples and
+``decode`` block (D-103, D-117) — as 0.2 came with `location_precision_decimals`
+(D-082). 0.4 adds opt-in product transfer (D-392). Each bump is honesty about
+what the client may send, not a demand: the minor is additive, so this client
+still registers, heartbeats and reports against an older platform, which ignores
+the evidence and answers a product upload ``not_found`` (D-116).
 """
 
 CONNECT_TIMEOUT_S = 5.0
@@ -295,12 +293,38 @@ class MspTransport:
         decoded = response.json()
         return dict(decoded)
 
+    def put_product(self, sha256: str, content: bytes) -> httpx.Response:
+        """Send one declared product's bytes under MSP §4.5 (0.4).
+
+        Args:
+            sha256: The product's hash, lowercase hex, as it was declared.
+            content: Its bytes, exactly.
+
+        Returns:
+            The platform's answer. Whether it acknowledges these bytes is the
+            caller's to check (`product_uploads.acknowledgement`).
+
+        Raises:
+            ProtocolError: ``unknown_product`` and ``hash_mismatch`` are final for
+                this product; ``unauthorized`` means stop (D-024).
+            httpx.HTTPError: The platform could not be reached.
+
+        Resent on the same terms as everything else, which is safe because the
+        product is named by its hash: a resend changes nothing (D-392).
+        """
+        return self._send("PUT", f"/msp/v0/products/{sha256}", None, content=content)
+
     def _get(self, path: str) -> httpx.Response:
         """GET ``path``, retrying transport failures and retriable statuses."""
         return self._send("GET", path, None)
 
     def _send(
-        self, method: str, path: str, body: Mapping[str, object] | None
+        self,
+        method: str,
+        path: str,
+        body: Mapping[str, object] | None,
+        *,
+        content: bytes | None = None,
     ) -> httpx.Response:
         """One request, retried under the policy, returning the first success."""
         last_error: Exception | None = None
@@ -309,9 +333,14 @@ class MspTransport:
                 READ_TIMEOUT_S, CONNECT_TIMEOUT_S, last_error
             )
             try:
-                response = self._client.request(
-                    method, path, json=body, timeout=timeout
-                )
+                if content is None:
+                    response = self._client.request(
+                        method, path, json=body, timeout=timeout
+                    )
+                else:
+                    response = self._client.request(
+                        method, path, content=content, headers=_OCTETS, timeout=timeout
+                    )
             except httpx.HTTPError as exc:
                 last_error = exc
             else:
@@ -327,6 +356,9 @@ class MspTransport:
             if attempt < self._retry.attempts:
                 _sleep(min(self._retry.delay_before(attempt), self._limit.remaining()))
         raise last_error if last_error else RuntimeError("unreachable")
+
+
+_OCTETS = {"Content-Type": "application/octet-stream"}
 
 
 def _sleep(seconds: float) -> None:

@@ -132,6 +132,8 @@ def test_all_expected_tables_exist(conn) -> None:
         # Owner reports and every attempt to deliver them (0031, D-301).
         "report_deliveries",
         "report_delivery_attempts",
+        # The bytes of products their stations sent (0034, D-392).
+        "product_blobs",
     }
     assert expected <= tables
 
@@ -196,6 +198,7 @@ def test_simulated_flag_reaches_every_derived_table(conn) -> None:
         "signal_baselines",
         "receive_chain_warnings",
         "report_deliveries",
+        "product_blobs",
     } <= carrying
     # D-049: element_sets is the deliberate exception. Its provenance lives in
     # `source`, which distinguishes celestrak from spacetrack from manual as
