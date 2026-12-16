@@ -33,26 +33,32 @@ export function Overhead({ passes, now, names }: PassesProps) {
   const next = nextPass(passes, nowMs);
   return (
     <div className="overhead">
-      {under.length === 0 ? (
-        <p>No scheduled pass is under way.</p>
-      ) : (
-        <ul className="under-way">
-          {under.map((one) => (
-            <li key={one.assignmentId}>
-              <span className="mono">{one.satelliteId}</span> over {stationName(names, one.stationId)}, ends{" "}
-              {formatCountdown(Date.parse(one.endAt) - nowMs)} {one.simulated && <SimBadge />}
-            </li>
-          ))}
-        </ul>
-      )}
-      {next === null ? (
-        <p className="dim">No later pass is scheduled yet.</p>
-      ) : (
-        <p>
-          Next: <span className="mono">{next.satelliteId}</span> over {stationName(names, next.stationId)},{" "}
-          <strong>{formatCountdown(Date.parse(next.startAt) - nowMs)}</strong> {next.simulated && <SimBadge />}
-        </p>
-      )}
+      <div>
+        <p className="pass-label">In progress</p>
+        {under.length === 0 ? (
+          <p>No scheduled pass is under way.</p>
+        ) : (
+          <ul className="under-way">
+            {under.map((one) => (
+              <li key={one.assignmentId}>
+                <span className="mono">{one.satelliteId}</span> over {stationName(names, one.stationId)}, ends{" "}
+                {formatCountdown(Date.parse(one.endAt) - nowMs)} {one.simulated && <SimBadge />}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      <div>
+        <p className="pass-label">Next pass</p>
+        {next === null ? (
+          <p className="dim">No later pass is scheduled yet.</p>
+        ) : (
+          <p>
+            <span className="mono">{next.satelliteId}</span> over {stationName(names, next.stationId)},{" "}
+            <strong>{formatCountdown(Date.parse(next.startAt) - nowMs)}</strong> {next.simulated && <SimBadge />}
+          </p>
+        )}
+      </div>
     </div>
   );
 }

@@ -102,10 +102,15 @@ type LiveReads = ReturnType<typeof useLive>;
 
 function NowSection({ live, now, go }: { live: LiveReads; now: Date; go: Go }) {
   const stations = live.directory.stations;
+  const tracks = live.tracks;
+  const orbitTime = tracks.snapshot ? tracks.snapshot.takenAt : tracks.error ? tracks.fetchedAt : now;
   return (
     <>
-      <Clock now={now} />
-      {live.passes.value !== null && <Overhead passes={live.passes.value} now={now} names={live.names} />}
+      {live.passes.error || live.passes.snapshot ? (
+        <p className="dim">Current and next passes are unavailable until the schedule refreshes.</p>
+      ) : live.passes.value !== null ? (
+        <Overhead passes={live.passes.value} now={now} names={live.names} />
+      ) : <p className="dim">Loading the schedule…</p>}
       {stations !== null && (
         <StationMap
           stations={stations}
@@ -114,10 +119,13 @@ function NowSection({ live, now, go }: { live: LiveReads; now: Date; go: Go }) {
           }}
           // Always given, empty until the tracks load, so the map fits the world
           // from its first draw rather than the stations.
-          satellites={{ tracks: live.tracks.value?.satellites ?? EMPTY_TRACKS, nowMs: now.getTime() }}
+          satellites={{
+            tracks: orbitTime && tracks.value ? tracks.value.satellites : EMPTY_TRACKS,
+            nowMs: orbitTime?.getTime() ?? 0,
+          }}
         />
       )}
-      <div className="figures">
+      <div className="figures network-summary">
         <div className="figure">
           <h3>Stations</h3>
           {stations === null ? <p className="dim">Loading the station directory…</p> : <Fleet stations={stations} />}
@@ -158,7 +166,10 @@ export function Live({ go }: { go: Go }) {
   const now = useNow(1000);
   return (
     <section aria-labelledby="live-heading" className={snapshotClass("view", live.snapshot)}>
-      <h2 id="live-heading">Live</h2>
+      <div className="live-heading">
+        <h2 id="live-heading">Live</h2>
+        {live.snapshot === null && <Clock now={now} />}
+      </div>
       <SnapshotNote snapshot={live.snapshot} what="This view shows" />
       {live.errors.map((one) => (
         <p role="alert" key={one}>

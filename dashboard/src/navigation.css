@@ -74,7 +74,7 @@
   padding-block: var(--space-6);
 }
 
-#views p, .pass-label {
+#views p {
   font: 0.75rem/1.5 var(--mono);
   letter-spacing: 0.1em;
   text-transform: uppercase;
