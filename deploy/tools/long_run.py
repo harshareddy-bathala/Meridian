@@ -62,7 +62,7 @@ import subprocess
 import sys
 import time
 import urllib.parse
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -75,6 +75,7 @@ from long_run_state import (
     REPORT_FILE,
     RunState,
     environment,
+    gap_seconds,
     left_open,
     read_state,
     refuse_taken,
@@ -344,6 +345,47 @@ no fault the run injects, and so is always a false positive.
 
 HOST_ASLEEP = "host asleep"
 
+STALE_SETS_ALERT = "ElementSetsStale"
+STALE_AFTER = timedelta(days=3)
+"""``ElementSetsStale``'s threshold, as ``deploy/prometheus/rules/meridian.yml``
+writes it (D-321); a test holds the two together."""
+
+STALE_FROM_SQL = (
+    "select e.satellite_id, extract(epoch from max(e.epoch))"
+    " from element_sets e join satellites s on s.satellite_id = e.satellite_id"
+    " where s.deleted_at is null and e.source <> 'satnogs_network'"
+    " group by e.satellite_id order by 1;\n"
+)
+"""Each tracked satellite's newest live epoch: the set its age is read from."""
+
+
+def parse_stale_from(text: str) -> dict[str, datetime]:
+    """``satellite|epoch seconds`` per line, as the instant its set goes stale."""
+    found: dict[str, datetime] = {}
+    for line in text.splitlines():
+        satellite, _, seconds = line.strip().partition("|")
+        try:
+            epoch = datetime.fromtimestamp(float(seconds), UTC)
+        except ValueError:
+            continue
+        found[satellite] = epoch + STALE_AFTER
+    return found
+
+
+def _stale_by_then(alert: Interval, stale_from: Mapping[str, datetime]) -> bool:
+    """Whether ``alert`` is ``ElementSetsStale`` for a set already past three days.
+
+    The run injects no stale set: it is the catalogue the run was given, and the
+    alert saying so is true of that catalogue, not raised by nothing (D-414). It
+    is explained only from the instant the satellite's newest set did pass three
+    days, so one firing early, or for a fresh set, stays a false positive.
+    """
+    if alert.name != STALE_SETS_ALERT or not alert.series:
+        return False
+    satellite = json.loads(alert.series).get("satellite_id")
+    since = stale_from.get(str(satellite))
+    return since is not None and since <= alert.start
+
 
 def _kind(window: Interval) -> str:
     """The fault kind a ledger window was named for: ``kind on target``."""
@@ -355,16 +397,20 @@ def false_positives(
     faults: Sequence[Interval],
     run_end: datetime,
     waits: dict[str, timedelta] | None = None,
+    stale_from: Mapping[str, datetime] | None = None,
 ) -> list[Interval]:
     """Alerts that fired with no fault that could cause them open, nor closed
     within their grace. A host that slept explains any alert; it fails the run
-    on its own account.
+    on its own account. ``ElementSetsStale`` is explained by its set's own age,
+    from ``stale_from`` (D-414).
 
     The grace is ten minutes, or longer for an alert whose ``for:`` is: an alert
     that waits thirty minutes can first fire nearly that long after its cause.
     """
     unexplained: list[Interval] = []
     for alert in alerts:
+        if _stale_by_then(alert, stale_from or {}):
+            continue
         alert_end = alert.end or run_end
         grace = grace_for(alert.name, waits or {})
         causes = CAUSES.get(alert.name, frozenset())
@@ -602,7 +648,14 @@ def run_long(args: argparse.Namespace, host: Host) -> dict[str, object]:
     platform_ledger = out / PLATFORM_LEDGER
     faults = plan(state.seed, state.hours, state.fault_gap_minutes * 60)
     started = datetime.fromisoformat(state.started)
-    resumed_at_s = (host.now() - started).total_seconds() if args.resume else 0.0
+    # The run's clock stops while its tool is stopped (D-414): every event is
+    # due at its offset plus every gap so far, and what the tool did before its
+    # last gap is not done again.
+    gaps_s = gap_seconds(state.interruptions)
+    done_s = (host.now() - started).total_seconds() - gaps_s if args.resume else 0.0
+    if args.resume:
+        due_end = started + timedelta(seconds=gaps_s + state.hours * 3600)
+        print(f"long_run: resumed; the run now ends at {due_end.isoformat()}")
     samples = _read_samples(out)
     waiter = Waiter(host)
     probe = probe_for(host)
@@ -614,11 +667,9 @@ def run_long(args: argparse.Namespace, host: Host) -> dict[str, object]:
     for at_s, kind, fault in timeline(
         faults, state.hours, state.sample_every_minutes * 60
     ):
-        if at_s < resumed_at_s:
-            # What fell while the tool was stopped did not happen; it is not
-            # done late, which would crowd it against what comes next.
+        if at_s < done_s:
             continue
-        waiter.until(started + timedelta(seconds=at_s))
+        waiter.until(started + timedelta(seconds=gaps_s + at_s))
         if kind == "fault" and fault is not None:
             inject(
                 compose, fault.kind, platform_ledger, RUN_ID, fault.duration_s, effects
@@ -793,7 +844,11 @@ def judge(
     waits = alert_waits(RULES.read_text("utf-8")) if RULES.exists() else {}
     # An alert raised by the host having slept is the host's, not a false one;
     # the pause itself fails the run.
-    unexplained = false_positives(alerts, [*windows, *pauses], ended, waits)
+    stale_from = _stale_from(compose, host)
+    report["element_sets_stale_from"] = {
+        satellite: at.isoformat() for satellite, at in stale_from.items()
+    }
+    unexplained = false_positives(alerts, [*windows, *pauses], ended, waits, stale_from)
     # A window --resume closed spans the tool's gap, not the fault: it owes no
     # alert, since how long the service stayed broken is not known.
     restarted = restart_closes(ledger.splitlines())
@@ -822,6 +877,14 @@ def judge(
     _keep_logs(compose, host, out)
     (out / REPORT_FILE).write_text(json.dumps(report, indent=2) + "\n", "utf-8")
     return report
+
+
+def _stale_from(compose: Compose, host: Host) -> dict[str, datetime]:
+    """When each satellite's newest set passed three days, from the database."""
+    status, text = host.run(compose.psql(), STALE_FROM_SQL)
+    if status != 0:
+        raise ToolError(f"the element sets' epochs could not be read: {text.strip()}")
+    return parse_stale_from(text)
 
 
 def failures(report: dict[str, object]) -> list[str]:

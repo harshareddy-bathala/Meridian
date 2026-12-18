@@ -500,6 +500,36 @@ def test_a_short_run_brings_itself_up_settles_clean_and_seals_itself(
     assert tools.state.refuse_taken(out) is not None, "a second run here is refused"
 
 
+def test_a_resumed_run_still_watches_its_full_hours(
+    tools: SimpleNamespace, tmp_path: Path
+) -> None:
+    """The run's clock stops for the gap, so the record can still span its hours."""
+    out = tmp_path / "run"
+    state = a_state(tools)
+    state.hours, state.fault_gap_minutes, state.settle_minutes = 1.0, 6000.0, 1.0
+    tools.state.write_state(out, state)
+    last = T0 + timedelta(minutes=30, seconds=5)
+    tools.run._write_samples(out, [tools.run.Sample(at=last.isoformat())])
+    stack = _Stack()
+    stack.up, stack.clock = True, T0 + 3 * HOUR
+    host = tools.run.Host(run=stack.run, sleep=stack.sleep, now=stack.now)
+    args = tools.run._arguments(
+        [
+            *("--hours", "1", "--out", str(out), "--resume"),
+            *("--datasets", str(tmp_path / "datasets")),
+        ]
+    )
+
+    report = tools.run.run_long(args, host)
+
+    gap = (3 * HOUR - timedelta(minutes=30, seconds=5)).total_seconds()
+    assert tools.state.gap_seconds(report["interruptions"]) == gap
+    ended = datetime.fromisoformat(report["ended"])
+    assert (ended - T0).total_seconds() - gap >= 3600
+    taken = [datetime.fromisoformat(one.at) for one in tools.run._read_samples(out)]
+    assert taken[1] == T0 + timedelta(seconds=gap, minutes=45)
+
+
 def test_a_project_holding_an_earlier_ledger_is_refused_before_anything_starts(
     tools: SimpleNamespace, tmp_path: Path
 ) -> None:
@@ -585,6 +615,37 @@ def test_a_laptop_is_a_rehearsal_not_a_failure(tools: SimpleNamespace) -> None:
     assert check.architecture("x86_64").status == "warn"
     assert check.database_disk("/dev/sda2", "x86_64").status == "warn"
     assert check.cooling(None, None).status == "skip"
+
+
+def test_a_host_that_upgrades_itself_mid_run_is_not_ready(
+    tools: SimpleNamespace,
+) -> None:
+    """Found by the first cloud run: needrestart restarted the tool (D-414)."""
+    check = tools.preflight
+    timers = check.UPGRADE_TIMERS
+
+    assert check.upgrades(dict.fromkeys(timers, "enabled")).status == "fail"
+    assert check.upgrades({timers[0]: "disabled", timers[1]: "enabled"}).status == (
+        "fail"
+    )
+    assert check.upgrades({timers[0]: "disabled", timers[1]: "masked"}).status == (
+        "pass"
+    )
+    assert check.upgrades(dict.fromkeys(timers)).status == "skip"
+
+
+def test_systemctl_s_answers_are_read_as_a_word_or_none(
+    tools: SimpleNamespace,
+) -> None:
+    def answering(status: int, text: str) -> object:
+        return lambda _command: (status, text)
+
+    enabled = tools.preflight._enabled
+    assert enabled(answering(0, "enabled\n"), "apt-daily.timer") == "enabled"
+    assert enabled(answering(1, "disabled\n"), "apt-daily.timer") == "disabled"
+    missing = "Failed to get unit file state for x.timer: No such file or directory\n"
+    assert enabled(answering(1, missing), "x.timer") is None
+    assert enabled(answering(4, "not-found\n"), "x.timer") is None
 
 
 def test_a_metrics_token_prometheus_cannot_read_fails(
