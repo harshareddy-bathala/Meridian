@@ -15,6 +15,7 @@ D-074.
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -74,6 +75,7 @@ def submit_pending(
     queue: ObservationQueue,
     now: datetime,
     uploads: UploadQueue | None = None,
+    letting_go: Callable[[str], None] | None = None,
 ) -> SubmissionRun:
     """Send every queued observation the platform will take, oldest first.
 
@@ -86,6 +88,9 @@ def submit_pending(
             rule is testable at a fixed moment.
         uploads: Where an acknowledged observation's products are queued to be
             sent, when the station sends them (D-393); ``None`` when it does not.
+        letting_go: Told each assignment whose entry is about to leave the
+            queue, delivered or set aside, **before** it goes, so the station
+            stops holding it first (D-414). ``None`` tells nobody.
 
     Returns:
         The assignments acknowledged, and a stop reason if the loop must end.
@@ -103,16 +108,19 @@ def submit_pending(
         saying it was listening.
     """
     submitted: list[str] = []
+    leaving = letting_go or _tell_nobody
     for entry in queue.pending():
         if _has_outlived_the_platforms_window(entry, now):
+            leaving(entry.assignment_id)
             _set_aside_as_too_late(queue, entry)
             continue
         try:
-            _submit_one(transport, queue, entry, uploads)
+            _submit_one(transport, queue, entry, uploads, leaving)
         except ProtocolError as exc:
             if exc.code == UNAUTHORIZED:
                 return SubmissionRun(tuple(submitted), UNAUTHORIZED)
             if exc.code in PERMANENT_REFUSALS:
+                leaving(entry.assignment_id)
                 _set_aside(queue, entry, exc)
                 continue
             _log.warning("observation for %s refused: %s", entry.assignment_id, exc)
@@ -182,11 +190,16 @@ def _set_aside(
     queue.set_aside(entry.assignment_id)
 
 
+def _tell_nobody(_assignment_id: str) -> None:
+    """The default for a caller that holds no record of its work."""
+
+
 def _submit_one(
     transport: MspTransport,
     queue: ObservationQueue,
     entry: QueuedObservation,
     uploads: UploadQueue | None,
+    leaving: Callable[[str], None],
 ) -> None:
     """Send one queued observation and drop it once the platform confirms it.
 
@@ -204,6 +217,7 @@ def _submit_one(
     if uploads is not None:
         for sha256 in declared_products(entry.body):
             uploads.add(sha256)
+    leaving(entry.assignment_id)
     queue.discard(entry.assignment_id)
     _log.info(
         "observation %s accepted for %s%s",

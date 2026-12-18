@@ -689,6 +689,59 @@ def test_a_held_assignment_never_begun_is_ended_when_its_capture_closes(
     assert transport.sent[1]["held_assignments"] == []
 
 
+def test_a_restart_does_not_end_again_work_whose_report_is_queued(
+    tmp_path: Path,
+) -> None:
+    """D-414: the queue, on disk, says the pass was ended before the restart.
+
+    Ending it again would hand the executor, which remembers nothing, a pass it
+    never began, and its ``not_attempted`` would overwrite the real report.
+    """
+    first, _, executor = build_loop(
+        tmp_path,
+        [
+            {"assignments": [assignment_message("as_a", starts_in_minutes=1)]},
+            httpx.ConnectError("down"),
+        ],
+    )
+    first.tick(NOW)
+    executor.ready.append(result_for("as_a"))
+    first.tick(NOW + timedelta(minutes=30))
+
+    second, transport, restarted = build_loop(tmp_path, [{}])
+    outcome = second.tick(NOW + timedelta(minutes=31))
+
+    assert outcome.not_begun == ()
+    assert restarted.ended == []
+    assert transport.submitted[0]["outcome"] == "no_signal"
+    assert transport.sent[0]["held_assignments"] == ["as_a"]
+
+
+def test_delivered_work_is_let_go_before_its_report_leaves_the_queue(
+    tmp_path: Path,
+) -> None:
+    """D-414: no instant has the pass out of the queue and still held.
+
+    A restart then would find a closed pass held, with no report waiting, and
+    end it again over the report the platform already has.
+    """
+    loop, _, executor = build_loop(
+        tmp_path,
+        [{"assignments": [assignment_message("as_a", starts_in_minutes=1)]}, {}],
+    )
+    loop.tick(NOW)
+    executor.ready.append(result_for("as_a"))
+    delivered = loop.tick(NOW + timedelta(minutes=30))
+
+    second, _, restarted = build_loop(tmp_path, [{}])
+    outcome = second.tick(NOW + timedelta(minutes=31))
+
+    assert delivered.submitted == ("as_a",)
+    assert AssignmentRecord(tmp_path / "held.json").held_ids() == []
+    assert outcome.not_begun == ()
+    assert restarted.ended == []
+
+
 def test_a_restarted_station_does_not_end_work_its_executor_is_finishing(
     tmp_path: Path,
 ) -> None:
