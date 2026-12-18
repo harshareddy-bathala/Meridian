@@ -17,6 +17,7 @@ Reference: docs/MSP-SPEC.md §4.2, §4.4; docs/DECISIONS.md D-003, D-067, D-121.
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from datetime import datetime
 
 from meridian_client.assignment_message import Assignment
@@ -122,11 +123,19 @@ class CaptureSequence:
         self._executing = candidate
         return candidate.assignment_id
 
-    def forget_handed_over(self, now: datetime) -> None:
-        """Stop holding work whose capture has closed and whose result is queued.
+    def forget_handed_over(
+        self, now: datetime, *, unsent: Collection[str] = frozenset()
+    ) -> None:
+        """Stop holding work whose capture has closed and whose result is sent.
 
         Args:
             now: Timezone-aware UTC.
+            unsent: The assignments whose observation is still in the queue.
+                They go on being named: MSP §4.2 reads work named after its
+                window as still being finished, and work no longer named as
+                never taken. A pass a dead receiver never began is ``held``,
+                not ``in_progress``, so dropping it before its ``not_attempted``
+                reached the platform would expire it as a decline (D-414).
 
         Raises:
             OSError: The record could not be rewritten, as from
@@ -145,6 +154,7 @@ class CaptureSequence:
                 if window.closes_at >= now
             ),
             *self._executor.status(self._executing).unfinished,
+            *unsent,
         }
         if self._executing is not None:
             keep.add(self._executing.assignment_id)

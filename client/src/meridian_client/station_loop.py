@@ -193,7 +193,7 @@ class StationLoop:
         ended, not_begun = self._captures.stop_finished(now)
         began = self._captures.start_due(now)
         self._queue_completed_work()
-        self._captures.forget_handed_over(now)
+        self._captures.forget_handed_over(now, unsent=self._queue.waiting_ids())
         work = TickOutcome(False, (), began, ended, not_begun=not_begun)
 
         # The network is done by the next capture edge, or abandoned (D-285).
