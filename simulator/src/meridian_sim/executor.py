@@ -121,12 +121,16 @@ class SimulatedExecutor:
         return assignment_capture_window(assignment)
 
     def status(self, running: Assignment | None) -> ExecutionStatus:
-        """``listening`` whenever the loop is running a pass, even a faulted one.
+        """``listening`` while the loop runs a pass this receiver began.
 
-        A virtual station with a downed receiver reports what the reference
-        client reported before D-121. Stage 25 gives the simulator faults that
-        show up in the heartbeat; this stage keeps its behaviour unchanged.
+        A pass held but never begun, because the receiver was down, is
+        ``degraded`` with no listening block, as the reference client's
+        ``ReceptionExecutor`` reports a dead receiver (D-121). The heartbeat's
+        ``listening`` is the claim hard rule 7 trusts, so a virtual station
+        must not make it for a pass it is not receiving (D-414).
         """
+        if running is not None and running.assignment_id in self._held_but_not_begun:
+            return ExecutionStatus("degraded")
         return assignment_status(running)
 
     def begin(self, assignment: Assignment) -> None:

@@ -325,7 +325,9 @@ def test_a_planted_confirmed_miss_fails_the_gate(run: Path, rollback: Any) -> No
 
     Planted as a second classification under another method, the way a wrong
     rule would write one; the verdict reads a pass as missed if any method says
-    so, and a reported pass is never a miss (CLAUDE.md rule 7).
+    so, and a pass reported as heard, or as never listened to, is never a miss
+    (CLAUDE.md rule 7). A ``no_signal`` report is excluded: it is a confirmed
+    miss in the station's own words (D-414).
     """
     verdicts = judge(rollback, run)
     touched = [
@@ -350,7 +352,8 @@ def test_a_planted_confirmed_miss_fails_the_gate(run: Path, rollback: Any) -> No
             where c.station_id = %s
               and c.window_start < %s and c.window_end > %s
               and exists (select 1 from observations o
-                          where o.assignment_id = any(c.assignment_ids))
+                          where o.assignment_id = any(c.assignment_ids)
+                            and o.outcome <> 'no_signal')
             order by c.window_start limit 1
             returning assignment_id
             """,
@@ -366,3 +369,62 @@ def test_a_planted_confirmed_miss_fails_the_gate(run: Path, rollback: Any) -> No
         "no_false_miss" in line and planted in line
         for line in failures(judge(rollback, run))
     )
+
+
+def test_a_miss_the_station_reported_as_no_signal_is_not_false(
+    run: Path, rollback: Any
+) -> None:
+    """Rule 9: listened, and heard nothing, is what a confirmed miss is (D-414).
+
+    Found by the first cloud long run, where every report behind a confirmed
+    miss said ``no_signal`` and the gate read each as false. The gate's fleet
+    hears every pass, so one is first rewritten as heard as nothing, with the
+    frames and detection that outcome allows, then planted on as the positive
+    control plants.
+    """
+    with rollback.cursor() as cur:
+        cur.execute(
+            """
+            update observations o
+            set outcome = 'no_signal',
+                frames_decoded = case when o.frames_decoded is null then null
+                                      else 0 end,
+                signal_detected = false, first_detection_at = null
+            where o.assignment_id in (
+                select unnest(chosen.assignment_ids) from (
+                    select c.assignment_ids from pass_classifications c
+                    where exists (select 1 from observations x
+                                  where x.assignment_id = any(c.assignment_ids))
+                      and not exists (
+                        select 1 from observations x
+                        where x.assignment_id = any(c.assignment_ids)
+                          and x.outcome not in ('decoded', 'signal_no_decode'))
+                    order by c.window_start limit 1
+                ) chosen
+            )
+            """
+        )
+        cur.execute(
+            """
+            insert into pass_classifications
+                (assignment_id, assignment_ids, pass_id, station_id, satellite_id,
+                 window_start, window_end, classification, evidence, method,
+                 config_sha256, simulated)
+            select c.assignment_id, c.assignment_ids, c.pass_id, c.station_id,
+                   c.satellite_id, c.window_start, c.window_end, 'confirmed_miss',
+                   '{}'::jsonb, 'planted', c.config_sha256, c.simulated
+            from pass_classifications c
+            where exists (select 1 from observations o
+                          where o.assignment_id = any(c.assignment_ids))
+              and not exists (select 1 from observations o
+                              where o.assignment_id = any(c.assignment_ids)
+                                and o.outcome <> 'no_signal')
+            order by c.window_start limit 1
+            returning assignment_id
+            """
+        )
+        found = cur.fetchone()
+    assert found is not None, "the fleet heard no pass as nothing to plant on"
+    (planted,) = found
+
+    assert not any(planted in line for line in failures(judge(rollback, run)))

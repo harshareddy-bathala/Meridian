@@ -209,6 +209,28 @@ def test_a_receiver_that_recovers_mid_pass_still_reports_not_attempted() -> None
     assert result.outcome == "not_attempted"
 
 
+def test_a_down_receiver_does_not_claim_to_be_listening() -> None:
+    """Hard rule 7 trusts ``listening``, so a dead receiver must not say it.
+
+    The reference client's executor reports ``degraded`` with no listening
+    block (D-121), and the virtual station now does the same (D-414). Found by
+    the first cloud long run: a pass whose report a restart then lost read as a
+    confirmed miss, on the strength of a claim the receiver never made.
+    """
+    faults = FaultState(active=frozenset({RECEIVER_DOWN}))
+    executor = SimulatedExecutor(STATION_SEED, faults)
+    work = assignment()
+    executor.begin(work)
+
+    faulted = executor.status(work)
+    assert (faulted.state, faulted.listening) == ("degraded", None)
+
+    working = SimulatedExecutor(STATION_SEED)
+    working.begin(work)
+    assert working.status(work).state == "listening"
+    assert working.status(None).state == "idle"
+
+
 def test_a_working_receiver_never_reports_not_attempted() -> None:
     """The value is unreachable except through the fault schedule."""
     executor = SimulatedExecutor(STATION_SEED)

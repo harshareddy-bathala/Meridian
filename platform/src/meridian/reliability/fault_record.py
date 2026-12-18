@@ -130,6 +130,7 @@ def _station(evidence: StationEvidence) -> dict[str, object]:
         ],
         "classifications": dict(sorted(evidence.classifications.items())),
         "reported": sorted(evidence.reported),
+        "listened": sorted(evidence.listened),
         "as_of": _text(evidence.as_of),
         "alert_fired_at": _optional_text(evidence.alert_fired_at),
         "alert_asked": evidence.alert_asked,
@@ -183,6 +184,10 @@ def _evidence(row: Row) -> StationEvidence | PlatformEvidence:
         },
         classifications={str(k): str(v) for k, v in classifications.items()},
         reported=frozenset(str(one) for one in _list(row, "reported")),
+        # Absent from evidence sealed before D-414, which is judged as it was.
+        listened=frozenset(
+            str(one) for one in (_list(row, "listened") if "listened" in row else [])
+        ),
         as_of=_instant(row["as_of"]),
         alert_fired_at=_optional_instant(row["alert_fired_at"]),
         alert_asked=bool(row["alert_asked"]),

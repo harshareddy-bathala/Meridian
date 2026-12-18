@@ -181,14 +181,36 @@ def _no_false_miss(fault: InjectedFault, evidence: StationEvidence) -> Check:
 
     A confirmed miss is false when the ground truth contradicts it: the ledger
     says the station did not listen — a dead receiver never began the pass, a
-    declining station let it go — or the platform holds a report of the pass
-    after all. A station that listened and lost its result, to a restart or a
-    queue it never drained, did miss the pass, and saying so is not false.
+    declining station let it go — or the platform holds a report that says the
+    station heard something, or never listened. A station that listened and
+    lost its result, to a restart or a queue it never drained, did miss the
+    pass, and saying so is not false.
+
+    Three cases are not false, and were once read as false (D-414):
+    - a ``no_signal`` report is the station's own word that it listened and
+      heard nothing, which is rule 9's confirmed miss (``classification``);
+    - an assignment the ledger says was let go of, but which the platform had
+      revoked and never given back, was never the station's work (D-171).
+      The pass's classification is about the assignment left with the
+      station, which did listen;
+    - a pass the ledger says the receiver never began, but which the station
+      reported having listened to: restarted mid-window, it began the pass
+      afresh, and its report is what happened after the ledger's word.
     """
     if fault.kind not in MISS_SENSITIVE:
         return Check("no_false_miss", None, f"{fault.kind} leaves listening intact")
     end = fault.closed_at or evidence.as_of
-    not_listened = set(fault.assignment_ids) if fault.kind in NOT_LISTENED else set()
+    by_id = {one.assignment_id: one for one in evidence.work}
+    not_listened = (
+        {
+            one
+            for one in fault.assignment_ids
+            if (one not in by_id or by_id[one].live_before(by_id[one].end_at))
+            and one not in evidence.listened
+        }
+        if fault.kind in NOT_LISTENED
+        else set()
+    )
     touched = {
         one.assignment_id
         for one in evidence.work
@@ -217,6 +239,10 @@ def _declines_honoured(fault: InjectedFault, evidence: StationEvidence) -> Check
     window opened. A decline the platform first learns of after the window
     has begun is MSP §4.2's "absent, window has passed" — ``expired``, not
     ``revoked`` — and is honoured by never being counted as a miss.
+
+    Nor is it owed for work the platform had already revoked, as offline,
+    before it heard the station again: there was nothing left to let go of,
+    and the work was already taken back (D-414).
     """
     if fault.kind != "declines":
         return Check("declines_honoured", None, "not a decline")
@@ -245,7 +271,20 @@ def _heard_before_window(
     """Whether a heartbeat after the release reached the platform in time."""
     released = fault.acted_at.get(work.assignment_id, fault.opened_at)
     heard = min((one for one in evidence.heartbeats if one > released), default=None)
-    return heard is not None and heard < work.start_at
+    return (
+        heard is not None
+        and heard < work.start_at
+        and not _taken_offline_before(work, heard)
+    )
+
+
+def _taken_offline_before(work: StationWork, instant: datetime) -> bool:
+    """Whether a round had revoked it as offline, and not given it back, by then."""
+    taken = max((at for at in work.offline_revocations if at < instant), default=None)
+    if taken is None:
+        return False
+    back = max((at for at in work.reinstatements if at < instant), default=None)
+    return back is None or back < taken
 
 
 def _recovered(

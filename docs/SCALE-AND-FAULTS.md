@@ -113,7 +113,7 @@ done
 
 ## The long run
 
-`deploy/tools/long_run.py` runs the whole compose stack under faults for hours, samples it, and judges it (D-198). Since Stage 24 it also judges the machine's resources, resumes after its own interruption, and seals itself (D-257). The seventy-two hour run is Stage 24's acceptance item and **has not been run**. It is done on a fresh arm64 cloud host of the platform's class, from `OPERATIONS.md` § The 72-hour acceptance run (D-400). The record names the host by instance type and region. What follows are its two rehearsals: Stage 21's, then Stage 24's of the sealed tool.
+`deploy/tools/long_run.py` runs the whole compose stack under faults for hours, samples it, and judges it (D-198). Since Stage 24 it also judges the machine's resources, resumes after its own interruption, and seals itself (D-257). The seventy-two hour run is Stage 24's acceptance item and **has not been run**. It is done on a fresh arm64 cloud host of the platform's class, from `OPERATIONS.md` § The 72-hour acceptance run (D-400). The record names the host by instance type and region. What follows are its two rehearsals, Stage 21's and then Stage 24's of the sealed tool, and the first cloud run, which stopped short of seventy-two hours.
 
 **The rehearsal, 2026-09-30, 06:59 to 09:09 UTC**, on the laptop above:
 - ten stations under `chaos`, and seed 4471's four platform faults: the scheduler stopped for five minutes, the API paused past a station's timeout, the API restarted and the database restarted;
@@ -214,6 +214,39 @@ python deploy/tools/long_run.py --hours 2 --seed 4471 --sample-every-minutes 15 
     --compose-file data/rehearsal/deploy/docker-compose.yml --env-file data/rehearsal.env \
     --project-name meridian-s24 --up --stations 10 --datasets data/datasets
 ```
+
+### The first cloud run: 68.7 hours, judged, and not the acceptance run
+
+**2026-12-15 10:14 to 2026-12-18 06:59 UTC** on `m7g.large` (arm64, 2 vCPU, 8 GiB) in ap-south-1, from `OPERATIONS.md` § The 72-hour acceptance run (D-400). Image `sha-ddf3166`, checkout `da1d7e5`, seed 4471, ten stations under `chaos`.
+
+**It stopped 3.3 hours short.** At 06:58:55 Ubuntu's daily upgrade replaced a library the tool used, and `needrestart` restarted every service using it, the tool among them. The restarted tool refused to start, because `runs/long-72h` held a run. It was resumed at 13:32 that day, only to settle, judge and seal it, and the report calls it **too short**. Sealed fault run `a305cfeb660c`.
+
+| Recorded | Result |
+|---|---|
+| Faults judged | 13,967: 13,910 station faults and 57 platform faults. **145 failed**, every one of them on a question the checker asked wrongly (below) |
+| Host asleep | none |
+| Containers | none restarted on their own, none unhealthy, all running after settling |
+| Alerts | 3,550: `StationStale` 2,229, `StationOffline` 1,267, `ElementSetsStale` 24, `SchedulerUnavailable` 12, `ObservationsOverdue` 11, `LossBudgetThresholdReached` 7 |
+| False positives | the 24 `ElementSetsStale`. The development catalogue's sets are from August 2026, so every one of them was past three days from the first scrape. The alert was true, and the checker had no cause for it (below) |
+| Owed alerts | none missed |
+| Upload queue | at most one report waiting; empty after settling |
+| Peak memory | Grafana 311 MiB, API 268, database 123, jobs 85, notifications 71, Prometheus 60, simulator 47 |
+| Memory growth | the steepest was the database's, 0.3 MiB an hour, against a 4 MiB an hour limit |
+| Database | 11.9 MiB at the start, 44 MiB at the end; free disk never below 24.5 GiB |
+
+**What its 145 failures were.** They were 141 `no_false_miss` answers naming 54 passes, and 5 `declines_honoured` answers. Every one was traced to stored rows and the ledger, from the run's database restored from its dump (D-414):
+- **45 passes had a `no_signal` report, read as contradicting their confirmed miss.** Classification rule 9 makes *listened and heard nothing* a confirmed miss, and a `no_signal` report is the station saying exactly that. Stage 21's checker read any stored report as proof the pass was not missed.
+- **5 declines were heard after the round had already revoked the work as offline.** Each was made as a partition began, so the platform could not hear it before the round ran, and there was nothing left to let go of.
+- **1 pass was declined after the work had been revoked and decided again.** Its confirmed miss belonged to the later assignment, which the station listened to.
+- **3 passes were begun afresh after a restart.** The receiver was down when the pass opened, a restart mid-window wiped the record of it, and the station, its receiver back, began the pass and reported `no_signal`.
+- **5 passes were held by a dead receiver while the virtual station still heartbeated `listening`, and a restart then lost their `not_attempted` report.** The reference client reports `degraded` when its receiver is dead (D-121), and the simulator did not.
+
+The first four kinds were the checker's fault, and the fifth the simulator's. The platform classified every pass correctly from what it was told. Judged again from the run's own database with the corrected checker, only the five of the last kind remain, and a corrected simulator does not produce them.
+
+**It found three things about running for three days, each fixed in D-414:**
+- the host's automatic upgrades, which the pre-flight now refuses;
+- `--resume` could not run past the start plus 72 hours, so any gap made the run too short. A resumed run's clock now stops for the gap;
+- the copy off the host stopped on a part that was missing. It now copies what exists and says what does not.
 
 ---
 

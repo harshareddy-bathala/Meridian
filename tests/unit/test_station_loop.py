@@ -587,18 +587,21 @@ def test_a_tail_hands_over_to_the_next_capture_on_one_tick(tmp_path: Path) -> No
     assert handover.began == "as_second"
 
 
-def test_work_being_decoded_stays_held_until_its_result_is_queued(
+def test_work_being_decoded_stays_held_until_its_result_is_delivered(
     tmp_path: Path,
 ) -> None:
     """D-121: a pass still being worked is never mistaken for a decline.
 
     And the heartbeat says ``processing`` with no ``listening`` block, because
     the executor says so — not ``idle``, which the assignment would suggest.
+    The tick that queues the result heartbeats before it submits, so it still
+    names the work; the next, with the report delivered, does not (D-414).
     """
     loop, transport, executor = build_loop(
         tmp_path,
         [
             {"assignments": [assignment_message("as_a", starts_in_minutes=1)]},
+            {},
             {},
             {},
             {},
@@ -620,8 +623,45 @@ def test_work_being_decoded_stays_held_until_its_result_is_queued(
     assert transport.sent[2]["state"] == "processing"
     assert "listening" not in transport.sent[2]
     assert handed_over.submitted == ("as_a",)
-    assert transport.sent[3]["held_assignments"] == []
+    assert transport.sent[3]["held_assignments"] == ["as_a"]
+    loop.tick(NOW + timedelta(minutes=15))
+    assert transport.sent[4]["held_assignments"] == []
     assert executor.ended == ["as_a"]
+
+
+def test_work_never_begun_is_named_until_its_report_is_delivered(
+    tmp_path: Path,
+) -> None:
+    """D-414: a dead receiver's ``not_attempted`` must reach the platform first.
+
+    The pass was never begun, so the platform holds it as ``held``, and MSP
+    §4.2 expires held work no longer named after its window as never taken.
+    Dropping it while its report waits in the queue would turn the station's
+    honest report into a decline. Named through an outage, then let go.
+    """
+    loop, transport, executor = build_loop(
+        tmp_path,
+        [
+            {"assignments": [assignment_message("as_a", starts_in_minutes=1)]},
+            {},
+            {},
+            {},
+        ],
+    )
+    transport.observation_answers["as_a"] = httpx.ConnectError("down")
+
+    loop.tick(NOW)
+    executor.ready.append(result_for("as_a"))
+    missed = loop.tick(NOW + timedelta(minutes=30))
+    delivered = loop.tick(NOW + timedelta(minutes=31))
+    loop.tick(NOW + timedelta(minutes=32))
+
+    assert missed.not_begun == ("as_a",)
+    assert missed.submitted == ()
+    assert transport.sent[1]["held_assignments"] == ["as_a"]
+    assert delivered.submitted == ("as_a",)
+    assert transport.sent[2]["held_assignments"] == ["as_a"]
+    assert transport.sent[3]["held_assignments"] == []
 
 
 def test_a_held_assignment_never_begun_is_ended_when_its_capture_closes(
@@ -647,6 +687,59 @@ def test_a_held_assignment_never_begun_is_ended_when_its_capture_closes(
     assert executor.begun == []
     assert executor.ended == ["as_a"]
     assert transport.sent[1]["held_assignments"] == []
+
+
+def test_a_restart_does_not_end_again_work_whose_report_is_queued(
+    tmp_path: Path,
+) -> None:
+    """D-414: the queue, on disk, says the pass was ended before the restart.
+
+    Ending it again would hand the executor, which remembers nothing, a pass it
+    never began, and its ``not_attempted`` would overwrite the real report.
+    """
+    first, _, executor = build_loop(
+        tmp_path,
+        [
+            {"assignments": [assignment_message("as_a", starts_in_minutes=1)]},
+            httpx.ConnectError("down"),
+        ],
+    )
+    first.tick(NOW)
+    executor.ready.append(result_for("as_a"))
+    first.tick(NOW + timedelta(minutes=30))
+
+    second, transport, restarted = build_loop(tmp_path, [{}])
+    outcome = second.tick(NOW + timedelta(minutes=31))
+
+    assert outcome.not_begun == ()
+    assert restarted.ended == []
+    assert transport.submitted[0]["outcome"] == "no_signal"
+    assert transport.sent[0]["held_assignments"] == ["as_a"]
+
+
+def test_delivered_work_is_let_go_before_its_report_leaves_the_queue(
+    tmp_path: Path,
+) -> None:
+    """D-414: no instant has the pass out of the queue and still held.
+
+    A restart then would find a closed pass held, with no report waiting, and
+    end it again over the report the platform already has.
+    """
+    loop, _, executor = build_loop(
+        tmp_path,
+        [{"assignments": [assignment_message("as_a", starts_in_minutes=1)]}, {}],
+    )
+    loop.tick(NOW)
+    executor.ready.append(result_for("as_a"))
+    delivered = loop.tick(NOW + timedelta(minutes=30))
+
+    second, _, restarted = build_loop(tmp_path, [{}])
+    outcome = second.tick(NOW + timedelta(minutes=31))
+
+    assert delivered.submitted == ("as_a",)
+    assert AssignmentRecord(tmp_path / "held.json").held_ids() == []
+    assert outcome.not_begun == ()
+    assert restarted.ended == []
 
 
 def test_a_restarted_station_does_not_end_work_its_executor_is_finishing(

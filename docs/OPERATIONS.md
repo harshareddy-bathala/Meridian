@@ -2343,7 +2343,7 @@ python deploy/tools/long_run.py --hours 72 --seed 4471 --out runs/long-72h --up 
 Otherwise the report says *too short* or *failed*, and why.
 
 **When the tool stops early.** Under SIGTERM or SIGHUP it mends the fault it was injecting before it exits.
-- `--resume`, with the same `--out` and compose options, carries the run on from `run.json`. It mends and closes any platform fault left open, and skips what fell in the gap. The gap is recorded, the report shows it, and it does not count toward the seventy-two hours: a run with gaps needs to run longer.
+- `--resume`, with the same `--out` and compose options, carries the run on from `run.json`. It mends and closes any platform fault left open, and records the gap. **The run's clock stops for the gap** (D-414): what was due after the tool's last act is done after it, shifted by the gap, so the run still watches its full hours and ends that much later. It prints the new end. The report shows the gap and leaves it out of the run's length.
 - `--judge-only` judges a finished run again from the `report.json` it kept before judging, for a judgement lost to anything but the run.
 
 `--fault-gap-minutes` shortens the mean time between platform faults for a rehearsal: an hour is right for three days and too rare for two hours. On a laptop, keep the host awake with the lid closed and idle sleep inhibited, or the run fails as not unattended.
@@ -2369,6 +2369,7 @@ The pre-flight starts nothing. It must print no `fail`:
 - **compose:** 2.24.4 or later;
 - **cooling:** not throttled and under 70 °C at idle;
 - **metrics token:** `deploy/prometheus/metrics_token` readable by the Prometheus container, which runs as `nobody`. At mode 600 every scrape fails, and every platform alert fires for the whole run. Stage 24's first rehearsal found exactly that, so `chmod 644` it;
+- **automatic upgrades:** off. On Ubuntu, `apt-daily.timer` and `apt-daily-upgrade.timer` disabled. The first cloud run lost its last hours when the daily upgrade's `needrestart` restarted the tool (D-414). A host without them skips;
 - **fresh start:** an empty `--out`.
 
 Fix what fails before starting. A run that fails on the host's account proves nothing about the platform.
@@ -2395,7 +2396,7 @@ Changing anything on the host, including the stack, during the run makes the run
 
 **4. If it stops early.**
 - `systemctl --user stop meridian-long-run`, a lost session or a crash: the tool mends the fault it was injecting as it leaves.
-- To carry on, start the same unit with the same arguments and `--resume` in place of `--up`. The gap is recorded and shown in the report.
+- To carry on, start the same unit with the same arguments and `--resume` in place of `--up`. A failed transient unit keeps its name until it is cleared, so run `systemctl reset-failed meridian-long-run` first (with `--user` if it was a user unit). The gap is recorded, shown in the report, and added to the run's end.
 - A host that rebooted resumes the same way. Its containers' restarts will be judged, as they should be. On a cloud host a reboot also clears the guest shutdown: re-arm it from the deadline written at setup, which the external schedule still holds (`deploy/cloud/aws/README.md` § A host for the 72-hour run):
   ```sh
   sudo shutdown -h +$(( ($(date -u -d "$(cat /etc/meridian-long-run-deadline)Z" +%s) - $(date +%s)) / 60 ))

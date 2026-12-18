@@ -17,6 +17,7 @@ Reference: docs/MSP-SPEC.md §4.2, §4.4; docs/DECISIONS.md D-003, D-067, D-121.
 
 from __future__ import annotations
 
+from collections.abc import Callable, Collection
 from datetime import datetime
 
 from meridian_client.assignment_message import Assignment
@@ -37,10 +38,21 @@ class CaptureSequence:
             and on what it has not yet finished.
     """
 
-    def __init__(self, record: AssignmentRecord, executor: PassExecutor) -> None:
-        """Start with nothing begun. A restart resumes from the record alone."""
+    def __init__(
+        self,
+        record: AssignmentRecord,
+        executor: PassExecutor,
+        *,
+        waiting: Callable[[], Collection[str]] = frozenset,
+    ) -> None:
+        """Start with nothing begun. A restart resumes from the record and queue.
+
+        ``waiting`` names the assignments whose observation is still queued,
+        read from disk, so it survives a restart as the record does (D-414).
+        """
         self._record = record
         self._executor = executor
+        self._waiting = waiting
         self._executing: Assignment | None = None
         self._ended: set[str] = set()
 
@@ -72,8 +84,10 @@ class CaptureSequence:
             platform as a decline (D-003), which is not what happened. It is
             handed to the executor instead, whose honest report is
             ``not_attempted`` (D-121). Each assignment is ended once in a
-            process's life; after a restart, the executor's own account of what
-            it is still finishing is what prevents a second ``end``.
+            process's life. After a restart, what prevents a second ``end`` is
+            the executor's own account of what it is still finishing, and the
+            queue's of what it has finished: a second ``end`` would put a
+            ``not_attempted`` over the report already waiting (D-414).
         """
         windows = self._windows()
         ended = None
@@ -87,13 +101,16 @@ class CaptureSequence:
                 self._executing = None
                 ended = running.assignment_id
 
-        unfinished = self._executor.status(self._executing).unfinished
+        settled = {
+            *self._ended,
+            *self._executor.status(self._executing).unfinished,
+            *self._waiting(),
+        }
         not_begun = [
             one
             for one in self._record.held()
             if windows[one.assignment_id].closes_at < now
-            and one.assignment_id not in self._ended
-            and one.assignment_id not in unfinished
+            and one.assignment_id not in settled
         ]
         for one in not_begun:
             self._end(one)
@@ -123,7 +140,7 @@ class CaptureSequence:
         return candidate.assignment_id
 
     def forget_handed_over(self, now: datetime) -> None:
-        """Stop holding work whose capture has closed and whose result is queued.
+        """Stop holding work whose capture has closed and whose result has gone.
 
         Args:
             now: Timezone-aware UTC.
@@ -137,6 +154,11 @@ class CaptureSequence:
             pass ended on this tick is already in the queue. Work the executor
             has not finished — a widened tail, a running decoder — goes on being
             named, which keeps the platform from expiring it (D-067, D-121).
+            So does work whose observation is still queued: MSP §4.2 reads work
+            named after its window as being finished, and work no longer named
+            as never taken. A pass a dead receiver never began is ``held``, not
+            ``in_progress``, so dropping it before its ``not_attempted`` reached
+            the platform would expire it as a decline (D-414).
         """
         keep = {
             *(
@@ -145,11 +167,23 @@ class CaptureSequence:
                 if window.closes_at >= now
             ),
             *self._executor.status(self._executing).unfinished,
+            *self._waiting(),
         }
         if self._executing is not None:
             keep.add(self._executing.assignment_id)
         self._record.drop_closed(now, keep=keep)
         self._ended.intersection_update(self._record.held_ids())
+
+    def let_go(self, assignment_id: str) -> None:
+        """Stop holding work whose observation is leaving the queue.
+
+        Called before the entry goes, delivered or set aside, so no instant
+        has the work out of the queue and still in the record: a restart then
+        would end it again. Its window has closed, so MSP §4.2 does not read
+        it as a decline (D-414).
+        """
+        self._record.release((assignment_id,))
+        self._ended.discard(assignment_id)
 
     def _windows(self) -> dict[str, CaptureWindow]:
         """Every held assignment's capture window, as the executor asks for it."""

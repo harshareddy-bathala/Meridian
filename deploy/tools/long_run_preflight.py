@@ -19,6 +19,10 @@ Each answer is ``pass``, ``fail``, ``warn`` or ``skip``, and any ``fail`` exits 
   Prometheus container, which runs as ``nobody``. A token file kept at mode
   600 stops every scrape, and every platform alert then fires for the whole
   run, as Stage 24's own rehearsal found;
+- **automatic upgrades** — off. Ubuntu's daily upgrade restarts services whose
+  libraries it replaced, the run's own tool among them, which is how the first
+  cloud run lost its last hours (D-414). A host that is not Ubuntu has none, and
+  skips;
 - **a fresh start** — ``--out`` holds no earlier run.
 
 Pure where it decides anything, so ``tests/unit/test_long_run_watch.py`` pins it.
@@ -173,6 +177,30 @@ def metrics_token(path: Path) -> Check:
     return Check("metrics token", "pass", f"{path} is readable by Prometheus")
 
 
+UPGRADE_TIMERS = ("apt-daily.timer", "apt-daily-upgrade.timer")
+"""What starts Ubuntu's unattended upgrades, and with them needrestart."""
+
+
+def upgrades(states: dict[str, str | None]) -> Check:
+    """Every timer that would upgrade packages mid-run, disabled or absent.
+
+    Args:
+        states: Each timer's ``systemctl is-enabled`` answer, ``None`` where it
+            has no unit here.
+    """
+    if all(state is None for state in states.values()):
+        return Check("automatic upgrades", "skip", "no apt timers on this host")
+    on = [name for name, state in states.items() if state in {"enabled", "static"}]
+    if on:
+        return Check(
+            "automatic upgrades",
+            "fail",
+            f"{', '.join(on)} would upgrade packages and restart services mid-run:"
+            " sudo systemctl disable --now apt-daily.timer apt-daily-upgrade.timer",
+        )
+    return Check("automatic upgrades", "pass", "apt's daily timers are off")
+
+
 def fresh(out: Path) -> Check:
     """``--out`` holds no earlier run."""
     refused = refuse_taken(out)
@@ -213,8 +241,16 @@ def preflight(
         compose(answer(["docker", "compose", "version", "--short"])),
         cooling(pi, _read("/sys/class/thermal/thermal_zone0/temp")),
         metrics_token(token),
+        upgrades({name: _enabled(run, name) for name in UPGRADE_TIMERS}),
         fresh(out),
     ]
+
+
+def _enabled(run: Run, unit: str) -> str | None:
+    """``systemctl is-enabled``'s word for ``unit``, or None if there is none."""
+    _, output = run(["systemctl", "is-enabled", unit])
+    word = output.strip().splitlines()[0] if output.strip() else ""
+    return None if word in {"", "not-found"} or "No such file" in output else word
 
 
 def _block_link(path: Path) -> str | None:

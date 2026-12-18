@@ -178,6 +178,15 @@ class StationEvidence:
     round_ends: Mapping[datetime, datetime] = field(default_factory=dict)
     """When each round's reads were done, by when it began, where known."""
 
+    listened: frozenset[str] = frozenset()
+    """The touched assignments the station reported having listened to.
+
+    ``decoded``, ``signal_no_decode`` or ``no_signal``: its own word that it
+    received the pass. It outweighs a ledger that said the receiver never
+    began it, because a station restarted mid-window begins the pass afresh
+    (D-414). Empty in evidence sealed before it was gathered.
+    """
+
 
 @dataclass(frozen=True, slots=True)
 class PlatformEvidence:
