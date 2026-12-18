@@ -265,6 +265,42 @@ def test_a_pass_the_station_never_began_is_not_a_miss() -> None:
     assert check(judge_station_fault(dead, missed), "no_false_miss")[0] is False
 
 
+def test_a_decline_of_work_already_revoked_is_not_the_station_s_miss() -> None:
+    """Revoked and never given back, it was not the station's work (D-171, D-414).
+
+    Found by the first cloud long run: the pass was decided again and a later
+    assignment, which the station did listen to, carried its confirmed miss.
+    """
+    declining = replace(fault("declines"), assignment_ids=("as_1",))
+    taken = work(start=600, revoked_reason="offline", revoked=150)
+    missed = evidence(work=(taken,), classifications={"as_1": "confirmed_miss"})
+    still_held = evidence(
+        work=(work(start=600),), classifications=missed.classifications
+    )
+
+    assert check(judge_station_fault(declining, missed), "no_false_miss")[0] is True
+    assert (
+        check(judge_station_fault(declining, still_held), "no_false_miss")[0] is False
+    )
+
+
+def test_a_pass_begun_afresh_after_a_restart_was_listened_to() -> None:
+    """The station's report outweighs the ledger's earlier word (D-414).
+
+    Found by the first cloud long run: a restart mid-window wiped the record of
+    a pass the dead receiver never began, and the station, its receiver back,
+    began the pass afresh and reported ``no_signal``.
+    """
+    dead = replace(fault("receiver_down"), assignment_ids=("as_1",))
+    heard = evidence(
+        work=(work(start=30, length=120),),
+        classifications={"as_1": "confirmed_miss"},
+        listened=frozenset({"as_1"}),
+    )
+
+    assert check(judge_station_fault(dead, heard), "no_false_miss")[0] is True
+
+
 def test_a_pass_listened_to_and_never_reported_is_a_true_miss() -> None:
     """Heard listening, no report ever: the station missed it, and that is true."""
     lost = evidence(
@@ -309,6 +345,22 @@ def test_a_decline_heard_only_after_the_window_opened_is_not_owed_a_revocation()
     assert (
         check(judge_station_fault(late, heard_in_time), "declines_honoured")[0] is False
     )
+
+
+def test_work_revoked_as_offline_before_the_station_was_heard_owes_no_decline() -> None:
+    """Nothing was left to let go of: it was already taken back (D-414).
+
+    Found by the first cloud long run: a decline made as a partition began was
+    first heard after the round had revoked the work as offline.
+    """
+    released = replace(
+        fault("declines"), assignment_ids=("as_1",), acted_at={"as_1": s(1)}
+    )
+    taken_first = evidence(
+        work=(work(start=600, revoked_reason="offline", revoked=150),)
+    )
+
+    assert check(judge_station_fault(released, taken_first), "declines_honoured")[0]
 
 
 def test_recovery_waits_for_an_overlapping_outage_to_end() -> None:
