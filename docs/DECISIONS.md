@@ -8126,6 +8126,37 @@ Stage 38's gallery has a first section, *Received by Meridian*, that says in wor
 
 *Rejected: `imagery-manifest-1` with an optional `reception`.* It was the first proposal, and it does keep archive manifests unchanged. But a reader written for version 1 would then read a received manifest as an archive one if it ignored the class, and verify has to dispatch on something; a schema of its own makes both explicit (Codex).
 
+## D-414 — The seventy-two hour run is run again: the checker reads a miss as classification does, a dead simulated receiver stops claiming to listen, a stale catalogue is the run's own cause, a resumed run's clock stops for its gap, and the host does not upgrade itself
+
+**2026-12-18 · proposed, for the team to accept** · *`deploy/tools/long_run.py`, `long_run_state.py`, `long_run_preflight.py`; `deploy/cloud/aws/long-run-copy.sh`, `README.md` § A host for the 72-hour run; `meridian.reliability.faults`, `fault_model`, `fault_record`, `fault_check`; `meridian.store.fault_evidence`; `meridian_sim.executor`; `docs/OPERATIONS.md` § The 72-hour acceptance run; `docs/SCALE-AND-FAULTS.md` § The long run. Amends D-192, D-198, D-257 and D-400; changes no MSP, no schema and no classification rule.*
+
+The first cloud run (D-400) stopped 3.3 hours short, and its seal failed for reasons that would have failed a full run too. `SCALE-AND-FAULTS.md` § The first cloud run gives the numbers. Every failure was traced to stored rows and the ledger, from the run's database restored from its dump, before anything below was changed. **The platform classified every pass correctly from what it was told.** What was wrong was the checker, the simulator, the tool and the host.
+
+**1. The checker reads a miss as classification does.** `classification.py` is the one definition of a miss (D-146), and the checker had drifted from it in three places:
+- **A `no_signal` report does not contradict a confirmed miss.** Rule 9 makes *listened and heard nothing* a confirmed miss, and `no_signal` is the station saying so. Stage 21's checker read any stored report as proof the pass was not missed. `reported` now holds only reports of another outcome, for station and platform faults alike. 45 passes.
+- **Work revoked and never given back was never the station's** (D-171). A decline of it is not a pass the station failed to listen to: the pass's classification belongs to the assignment left with the station. 1 pass.
+- **A decline is not owed a revocation when a round had already revoked the work as offline** before the platform heard the station again. There was nothing left to let go of. A decline made as a partition begins is first heard after the round that sees the silence. 5 declines.
+- **A station's own report of having listened outweighs the ledger's earlier word that its receiver never began the pass.** A restart mid-window wipes that record, and the station, its receiver back, begins the pass afresh. This needs a fact the evidence did not keep, so the evidence gains `listened`: the touched assignments reported `decoded`, `signal_no_decode` or `no_signal`. It is read as empty from evidence sealed before it, which is judged as it was. 3 passes.
+
+Earlier sealed runs re-judge as before: the Stage 24 rehearsal's `28de65a16180` still re-judges to its published verdicts, 375 faults and none failed. The first cloud run's `a305cfeb660c`, sealed by the old checker, does not, and its report calls it too short in any case.
+
+**2. A dead simulated receiver reports `degraded`, as the reference client's does** (D-121). The simulator had kept the pre-D-121 behaviour on purpose, heartbeating `listening` for a pass its receiver never began. When a restart then lost the `not_attempted` report, the platform had only the station's word that it listened, and rightly called the pass a confirmed miss that never happened. 5 passes. **This changes what a virtual station sends under `receiver_down`,** so a fleet flown again from an earlier seed is not byte-identical to its sealed record. The sealed records themselves are unchanged and re-judge as before.
+
+**3. `ElementSetsStale` is explained by the run's own catalogue.** The development catalogue's sets date from August 2026, so the alert fires within the run's first half hour, correctly, and the checker counted it as a false positive because no injected fault causes it. An alert for a satellite is now explained once that satellite's newest live set has passed three days from its epoch, read from the database at judgement. An alert before that instant, or for a fresh set, is still a false positive. The threshold is the rule's own, and a test holds the two together. The report records each satellite's instant as `element_sets_stale_from`.
+- *Rejected: fresh sets from CelesTrak on the run's host.* It puts an external service inside the acceptance run (the independence test), and the simulator would still propagate the catalogue's sets.
+- *Rejected: sets refitted to a recent epoch.* They would be invented elements, labelled as if fetched.
+- *Rejected: leaving the alert out of the judgement.* An early firing, or one for a fresh set, would then go unseen.
+
+**4. A resumed run's clock stops for its gap.** `--resume` used to carry on from the wall clock, so a run with any gap could never reach seventy-two hours watched, which `OPERATIONS.md` already said it must. Every event is now due at its offset plus every gap so far, and what the tool did before the gap is not done again. The report already leaves each gap out of the run's length. A gap therefore moves the run's end later, and the host's deadline (eighty hours from launch) leaves about five hours for it.
+
+**5. The host does not upgrade itself.** At 06:58:55 on its last day the first run's host ran Ubuntu's daily upgrade, and `needrestart` restarted the tool. The pre-flight now fails while `apt-daily.timer` or `apt-daily-upgrade.timer` is enabled, and the runbook disables both, and needrestart's automatic restarts, before the run. The production host keeps its upgrades: this is a run of three days on a host that is then deleted.
+
+**6. The copy off the host keeps what exists and says what does not.** It packed a fixed list and stopped if anything in it was missing, so a run that never reached its seal would have uploaded nothing. It now packs what exists, writes `COPY-NOTES.txt` into the archive saying what is in it and what is not, waits for the tool by its command line rather than its unit name, and tries each upload three times.
+
+**7. The run's image is built on the host from the commit under test.** The image is published only from `main`, and these changes are on a branch until they are reviewed. D-400 already allows the host to build the commit and tag it `sha-<commit>`, and the record names the commit and the digest.
+
+*Rejected: counting every confirmed miss under a fault as true.* It would pass this run and hide the false miss hard rule 7 exists to catch. Each change above is a reading the classification rules or the reference client already make, and each has a test that fails without it.
+
 ---
 
 ## Open
@@ -8556,6 +8587,7 @@ All four questions carried from `MSP-SPEC.md` §9 are now resolved.
 | D-401 simulated rotator bench | `firmware/`, `ATTRIBUTION.md`, `client/src/meridian_client/reception/bench_rotator.py`, `tests/unit/test_{bench_rotator,reception_surface}.py` |
 | D-402 fixed station bench proposals | `hardware/`, `ATTRIBUTION.md` |
 | D-406 a received picture published as its own class, one scene per area, with its reception | `ingest/src/meridian_ingest/imagery/{model_checks,model_manifest,model_reception,sources,caption_received,received,publish}.py`; `platform/src/meridian/api/public/models/imagery.py`; `tests/unit/{test_imagery_endpoint_models,test_imagery_received}.py`; `dashboard/src/{imageryReception.ts,SceneReception.tsx,Imagery.tsx}` |
+| D-414 the 72-hour run again: misses read as classification does, an honest dead receiver, the catalogue's age, a resumed clock, a host that does not upgrade | `platform/src/meridian/reliability/{faults,fault_model,fault_record,fault_check}.py`; `platform/src/meridian/store/fault_evidence.py`; `simulator/src/meridian_sim/executor.py`; `deploy/tools/{long_run,long_run_state,long_run_preflight}.py`; `deploy/cloud/aws/long-run-copy.sh`; `tests/unit/{test_reliability_faults,test_simulator_executor,test_long_run,test_long_run_watch}.py`; `tests/integration/test_fault_gate.py` |
 
 **On the joint review.** `MSP-SPEC.md` required a joint review by all three team members before Phase 1 implementation began. That review did not take place as a meeting. D-012 through D-022 were written instead: every gap the review would have been convened to find is recorded above with its reasoning and its rejected alternative, and the specification is frozen at 0.1 by that written record.
 

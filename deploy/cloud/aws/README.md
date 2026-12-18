@@ -236,7 +236,15 @@ lsblk -o NAME,SIZE,MOUNTPOINT   # the root is nvme0n1: EBS appears as NVMe on Ni
 sudo systemctl enable --now meridian-backup.timer meridian-restore-drill.timer
 ```
 
-The two timers are the nightly backup and the weekly restore drill, which the run exercises as service would. Then, as `meridian` in `/opt/meridian`, give the checkout its development configuration. Every `change-me` becomes a random value, and Prometheus gets the same metrics token as the platform, readable by its container:
+The two timers are the nightly backup and the weekly restore drill, which the run exercises as service would.
+
+**Then stop the host changing under the run** (D-414). Ubuntu's daily upgrade restarts every service whose libraries it replaced, and on the first cloud run it restarted the tool three hours before the end. The host is deleted after the run, so it goes without upgrades for its three days, and the pre-flight refuses to start while they are on. The copy's CLI image is pulled now, so the copy does not depend on a registry on the last day:
+
+```bash
+sudo systemctl disable --now apt-daily.timer apt-daily-upgrade.timer unattended-upgrades.service
+echo '$nrconf{restart} = '"'"'l'"'"';' | sudo tee /etc/needrestart/conf.d/90-meridian-long-run.conf
+sudo docker pull amazon/aws-cli:2.38.6@sha256:bdb0dd07c54dfc7fe6526387dcf23eaab269875a20d647ae4de8196ea04d6bd4
+``` Then, as `meridian` in `/opt/meridian`, give the checkout its development configuration. Every `change-me` becomes a random value, and Prometheus gets the same metrics token as the platform, readable by its container:
 
 ```bash
 cp deploy/.env.example deploy/.env
@@ -249,6 +257,14 @@ date -u +%Y-%m-%dT%H:%M:%SZ > runs-since   # the snapshot afterwards starts here
 ```
 
 The stack uses these development secrets: the host is unreachable from outside, and nothing on it is published. Then run `docs/OPERATIONS.md` § The 72-hour acceptance run, from its pre-flight on.
+
+**A commit with no published image** (one not yet on `main`) is built here and tagged as the registry would tag it, so the pre-flight's pin holds and the record names the commit and the digest (D-400, D-414). Build it as `meridian`, in `/opt/meridian`, after checking out the commit:
+
+```bash
+export MERIDIAN_IMAGE=ghcr.io/harshareddy-bathala/meridian:sha-$(git rev-parse --short=7 HEAD)
+docker build -t "$MERIDIAN_IMAGE" -f deploy/Dockerfile \
+  --label org.opencontainers.image.revision=$(git rev-parse HEAD) .
+```
 
 **Before the run, check the copy can be made.** The upload below needs the offsite bucket and the role's write policy from § 7 **on this account**. If the run's account is not the platform's, make them here first: § 7's first block, from the machine you created the host from. The host itself needs no `offsite.env` and no offsite timer.
 
@@ -286,4 +302,4 @@ aws iam delete-role-policy --role-name "$LR-deadline" --policy-name terminate-on
 aws iam delete-role --role-name "$LR-deadline"
 ```
 
-If the copy cannot be verified, the host is still there to try again, until the deadline ends it. Afterwards, `aws ec2 describe-instances --filters Name=tag:Name,Values=$LR` should list it as `terminated`, and `aws ec2 describe-volumes --filters Name=tag:Name,Values=$LR` should list nothing.
+`COPY-NOTES.txt`, at the archive's root, says what the copy holds and what it could not find: a run that never reached its judgement has no `data/datasets/faults`, and the copy says so rather than stopping. If the copy cannot be verified, the host is still there to try again, until the deadline ends it. Afterwards, `aws ec2 describe-instances --filters Name=tag:Name,Values=$LR` should list it as `terminated`, and `aws ec2 describe-volumes --filters Name=tag:Name,Values=$LR` should list nothing.
