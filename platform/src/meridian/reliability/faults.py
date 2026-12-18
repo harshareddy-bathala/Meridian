@@ -186,12 +186,13 @@ def _no_false_miss(fault: InjectedFault, evidence: StationEvidence) -> Check:
     lost its result, to a restart or a queue it never drained, did miss the
     pass, and saying so is not false.
 
-    Two cases are not false, and were once read as false (D-414):
+    Three cases are not false, and were once read as false (D-414):
     - a ``no_signal`` report is the station's own word that it listened and
       heard nothing, which is rule 9's confirmed miss (``classification``);
     - an assignment the ledger says was let go of, but which the platform had
-      revoked and never given back, was never the station's work (D-171). The pass's classification is about the
-      assignment left with the station, which did listen;
+      revoked and never given back, was never the station's work (D-171).
+      The pass's classification is about the assignment left with the
+      station, which did listen;
     - a pass the ledger says the receiver never began, but which the station
       reported having listened to: restarted mid-window, it began the pass
       afresh, and its report is what happened after the ledger's word.
