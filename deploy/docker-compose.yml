@@ -65,7 +65,7 @@ x-platform: &platform
 services:
   db:
     <<: *hardening
-    image: timescale/timescaledb:2.31.0-pg16@sha256:322ae364eca3321cf2a48f1ef31213b87843413b3cf8feeebf54e999a26bb731
+    image: timescale/timescaledb:2.32.3-pg16@sha256:753531ae62fe50d3c9c0820b495521fac46652da6b6f21de634ab081114a8f7b
     # The image's own postgres user (Alpine's 70), from the start. Running the
     # entrypoint as root needs CHOWN, SETUID and SETGID to hand the data
     # directory over and step down; starting as the owner needs none, and a
@@ -388,7 +388,7 @@ services:
   prometheus:
     <<: *hardening
     profiles: ["metrics"]
-    image: prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
+    image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
     restart: unless-stopped
     logging: *logging
     volumes:
@@ -426,7 +426,7 @@ services:
     # read in Grafana, and the UI is one `docker compose exec` away.
     <<: *hardening
     profiles: ["metrics"]
-    image: prom/alertmanager:v0.35.0@sha256:e638797febd034838eca8b98cdbd46f951e9bf7f178777aa8669167406a9946c
+    image: prom/alertmanager:v0.35.1@sha256:4e3d029e69c7f61dd53a2b31a3dc427a2b81736cffca185c0854075e07969e36
     restart: unless-stopped
     logging: *logging
     command:
@@ -449,7 +449,7 @@ services:
   grafana:
     <<: *hardening
     profiles: ["metrics"]
-    image: grafana/grafana:13.3.1@sha256:0615ec4fbd4072004b7d86b46ded63013a74b7d6eb1119273dd89e8fa25c13cf
+    image: grafana/grafana:13.4.0@sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2
     restart: unless-stopped
     logging: *logging
     # Grafana's scratch space, and the log directory it creates at start even

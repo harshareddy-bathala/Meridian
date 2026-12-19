@@ -52,7 +52,7 @@ services:
     # exception to request from the network's owner — which is the actual constraint SC-6
     # runs into. TLS terminates at the edge, so the origin stays plain HTTP
     # inside this network, which MSP §3 already anticipates.
-    image: cloudflare/cloudflared:2026.10.7@sha256:4955524aeaa379e154023d5a027c250f7b35041a2e7e950cf13f144bc9b9c5ba
+    image: cloudflare/cloudflared:2026.12.0@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254
     restart: unless-stopped
     logging: *logging
     cap_drop: [ALL]
