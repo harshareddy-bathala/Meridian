@@ -3,6 +3,7 @@
 // its data.
 
 import { formatCountdown, formatUtcClock } from "./format";
+import { SatelliteName } from "./SatelliteName";
 import { nextPass, passesUnderWay, type Assignment } from "./schedule";
 import { SimBadge } from "./SimBadge";
 import { STALE_ORBIT_DAYS } from "./stationSchedule";
@@ -41,7 +42,7 @@ export function Overhead({ passes, now, names }: PassesProps) {
           <ul className="under-way" aria-label="Passes in progress" tabIndex={0}>
             {under.map((one) => (
               <li key={one.assignmentId}>
-                <span className="mono">{one.satelliteId}</span> over {stationName(names, one.stationId)}{" "}
+                <SatelliteName id={one.satelliteId} /> over {stationName(names, one.stationId)}{" "}
                 {one.simulated && <SimBadge />}
                 <strong className="countdown">Ends {formatCountdown(Date.parse(one.endAt) - nowMs)}</strong>
               </li>
@@ -55,7 +56,7 @@ export function Overhead({ passes, now, names }: PassesProps) {
           <p className="dim">No later pass is scheduled yet.</p>
         ) : (
           <p>
-            <span className="mono">{next.satelliteId}</span> over {stationName(names, next.stationId)}{" "}
+            <SatelliteName id={next.satelliteId} /> over {stationName(names, next.stationId)}{" "}
             {next.simulated && <SimBadge />}
             <strong className="countdown">Starts {formatCountdown(Date.parse(next.startAt) - nowMs)}</strong>
           </p>

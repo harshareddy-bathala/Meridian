@@ -3,7 +3,8 @@ import { ConditionsFigure } from "./Conditions";
 import { fetchConditions } from "./conditions";
 import { fetchEvents } from "./events";
 import { Feed } from "./Feed";
-import { formatDay, formatFrequency, livenessLabel } from "./format";
+import { Fleet } from "./Fleet";
+import { formatDay, formatFrequency } from "./format";
 import { TodayFigures, Week } from "./LiveFigures";
 import { Clock, Orbits, Overhead } from "./LiveNow";
 import { fetchOpenWarnings, type NetworkWarning } from "./networkWarnings";
@@ -13,7 +14,6 @@ import { SimBadge } from "./SimBadge";
 import { SnapshotNote } from "./SnapshotNote";
 import { oldest, snapshotClass, type Snapshot } from "./snapshot";
 import { StationMap } from "./StationMap";
-import { LIVENESS, type Station } from "./stations";
 import { fetchTracks, type SatelliteTrack } from "./tracks";
 import { useNow } from "./useNow";
 import { usePolled } from "./usePolled";
@@ -35,25 +35,6 @@ const EMPTY_TRACKS: SatelliteTrack[] = [];
 const TRACKS_REFRESH_MS = 60_000;
 
 type Go = (route: Route) => void;
-
-function Fleet({ stations }: { stations: Station[] }) {
-  const counts = LIVENESS.map((state) => ({
-    state,
-    n: stations.filter((one) => one.liveness === state).length,
-  })).filter((one) => one.n > 0);
-  const simulated = stations.filter((one) => one.simulated).length;
-  return (
-    <p>
-      {stations.length} {stations.length === 1 ? "station" : "stations"}:{" "}
-      {counts.map((one) => `${String(one.n)} ${livenessLabel(one.state).toLowerCase()}`).join(", ")}.{" "}
-      {simulated > 0 && (
-        <>
-          {simulated} of them <SimBadge title="Virtual stations run by the simulator" />
-        </>
-      )}
-    </p>
-  );
-}
 
 export function Warnings({ warnings, go }: { warnings: NetworkWarning[]; go: Go }) {
   if (warnings.length === 0) {

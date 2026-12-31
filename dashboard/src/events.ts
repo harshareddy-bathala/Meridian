@@ -64,8 +64,10 @@ export async function fetchEvents(fetcher: Fetcher, signal: AbortSignal): Promis
   return (await fetchEventPage(fetcher, null, signal)).events;
 }
 
-function satellite(event: NetworkEvent): string {
-  return event.satelliteId ?? "a satellite";
+type NameOf = (satelliteId: string) => string;
+
+function satellite(event: NetworkEvent, nameOf: NameOf): string {
+  return event.satelliteId === null ? "a satellite" : nameOf(event.satelliteId);
 }
 
 function cause(event: NetworkEvent): string {
@@ -73,15 +75,15 @@ function cause(event: NetworkEvent): string {
   return words === "undetermined" ? "cause undetermined" : words;
 }
 
-const WORDS: Record<NetworkEvent["kind"], (event: NetworkEvent) => string> = {
+const WORDS: Record<NetworkEvent["kind"], (event: NetworkEvent, nameOf: NameOf) => string> = {
   station_joined: () => "joined the network",
-  pass_decoded: (event) => `decoded a pass of ${satellite(event)}`,
-  loss_diagnosed: (event) => `lost a pass of ${satellite(event)}: ${cause(event)}`,
+  pass_decoded: (event, nameOf) => `decoded a pass of ${satellite(event, nameOf)}`,
+  loss_diagnosed: (event, nameOf) => `lost a pass of ${satellite(event, nameOf)}: ${cause(event)}`,
   warning_raised: () => "receive chain fell short of its baseline",
   warning_cleared: () => "receive chain recovered",
 };
 
 /** What happened, in words, with the station named by the caller. */
-export function describeEvent(event: NetworkEvent): string {
-  return WORDS[event.kind](event);
+export function describeEvent(event: NetworkEvent, nameOf: NameOf): string {
+  return WORDS[event.kind](event, nameOf);
 }
