@@ -15,6 +15,8 @@ export default defineConfig(({ mode }) => {
       proxy: {
         "/api": platform,
         "/healthz": platform,
+        // The map's basemap, which the platform serves when one is installed (D-408).
+        "/basemap": platform,
       },
     },
   };

@@ -117,6 +117,23 @@ compose logs --tail 3 front-warm
 
 The copies are on the `front-cache` volume and survive a restart. To drop them, `compose stop front && docker volume rm meridian_front-cache && compose up -d front`.
 
+### The map's basemap
+
+The dashboard's map draws the Earth from tiles it ships with, and over it country and region borders and place names from an OpenStreetMap extract the platform serves at `/basemap/` (D-408). The extract and its fonts are about 63 MB, so they are not in the repository or the image: install them once on each host, and the map uses them from then on with every network down.
+
+```bash
+python deploy/tools/fetch_basemap.py            # into data/basemap/, about a minute
+python deploy/tools/fetch_basemap.py --check    # offline: the installed files are the pinned ones
+compose up -d api                               # an api started before the install serves it after this
+```
+
+- **Every input is pinned by SHA-256**: the pmtiles tool that cuts the extract (x86_64 or arm64, downloaded into a temporary cache and installed nowhere), the extract of Protomaps' daily build to zoom 6, and the Noto Sans fonts at a fixed commit. A download that does not match is refused before anything is written.
+- **The api serves `/basemap/` only once `manifest.json` is there**, and the tool writes it last. Until then the map draws the Earth and the graticule alone and says nothing is missing; that is the map D-092 designed to stand on its own.
+- **Protomaps keeps about two months of daily builds.** After the pinned one is gone, a fresh install fails at the download. Copy `data/basemap/world.pmtiles` from a host that has it and install with `--world <file>`, which checks it against the same hash; or move the three pins in the tool to a newer build in a change of its own.
+- **`BASEMAP_HOST_DIR`** in `deploy/.env` moves it from `../data/basemap`. The api mounts it read-only at `/basemap`.
+- **The front forwards it and keeps no copy** (`/basemap/` in `nginx.conf`): the map reads one file by byte ranges, which only the api answers. With the api down, the map loses the names and keeps the Earth.
+- **Credit.** The map shows "© OpenStreetMap contributors, Protomaps" whenever the basemap is drawn, which the data's licence (ODbL) asks for. `ATTRIBUTION.md` lists the rest.
+
 ### Database roles
 
 The API, the jobs process and the CLI inside them connect as `meridian_api`, which may read and write rows and cannot change the schema; `meridian_reader` may only read; only `migrate` uses the owner (D-207). `migrate` runs `meridian db roles` after every migration, so the roles, their grants and their passwords are put right by every `up`.
