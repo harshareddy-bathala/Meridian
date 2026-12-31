@@ -148,6 +148,54 @@ td {
   background: var(--surface);
 }
 
+/* The MapLibre map (D-408). The canvas keeps the old map's frame; the
+   projection switch sits above it as two pressed-or-not buttons. */
+.meridian-map {
+  margin: 0 0 1.5rem;
+}
+
+.meridian-map-canvas {
+  height: min(60vh, 28rem);
+  border: 1px solid var(--rule);
+  background: var(--surface);
+}
+
+.meridian-map-tools {
+  display: flex;
+  gap: var(--space-2);
+  margin-block-end: var(--space-2);
+}
+
+.meridian-map-tools button {
+  min-height: var(--target);
+  padding: 0 var(--space-4);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.meridian-map-tools button[aria-pressed="true"] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--bg);
+}
+
+.meridian-map-tools button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+/* MapLibre's popup takes the page's ground and ink, in both themes. Its credit
+   keeps MapLibre's own light pill, whose icon is drawn dark: legible on both. */
+.meridian-map .maplibregl-popup-content {
+  background: var(--bg);
+  color: var(--ink);
+  font: var(--step--1) / 1.4 var(--sans);
+}
+
 .graticule {
   stroke: var(--rule);
   fill: none;
