@@ -213,6 +213,46 @@ def test_an_alert_is_explained_only_by_a_fault_that_could_cause_it(
     assert long_run.false_positives([schema], asleep, run_end) == []
 
 
+def _stale(long_run: ModuleType, satellite: str, start: datetime) -> object:
+    labels = json.dumps({"alertname": "ElementSetsStale", "satellite_id": satellite})
+    return long_run.Interval("ElementSetsStale", start, None, labels)
+
+
+def test_a_stale_set_explains_its_alert_only_once_it_is_stale(
+    long_run: ModuleType,
+) -> None:
+    """The catalogue's own age is the cause, from the instant it passed (D-414)."""
+    run_end = T0 + timedelta(hours=72)
+    stale_from = {"norad:57166": T0 + timedelta(hours=10)}
+    after = _stale(long_run, "norad:57166", T0 + timedelta(hours=10, minutes=16))
+    early = _stale(long_run, "norad:57166", T0 + timedelta(hours=9))
+    other = _stale(long_run, "norad:59051", T0 + timedelta(hours=11))
+
+    found = long_run.false_positives(
+        [after, early, other], [], run_end, stale_from=stale_from
+    )
+
+    assert found == [early, other]
+    assert long_run.false_positives([after], [], run_end) == [after]
+
+
+def test_the_epochs_read_back_as_the_instant_each_set_goes_stale(
+    long_run: ModuleType,
+) -> None:
+    epoch = datetime(2026, 8, 11, 12, 0, tzinfo=UTC)
+    text = f"norad:57166|{epoch.timestamp():.6f}\nnot a row\n"
+
+    assert long_run.parse_stale_from(text) == {"norad:57166": epoch + timedelta(days=3)}
+
+
+def test_the_stale_threshold_is_the_rule_s_own() -> None:
+    """``ElementSetsStale`` and the judgement must agree on three days."""
+    rules = (TOOLS.parent / "prometheus/rules/meridian.yml").read_text("utf-8")
+    block = rules.split("alert: ElementSetsStale", 1)[1].split("- alert:", 1)[0]
+
+    assert "> 3 * 86400" in block
+
+
 class _Laptop:
     """A host whose clock moves with each sleep, and once jumps: a suspend."""
 

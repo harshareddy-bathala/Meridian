@@ -144,6 +144,18 @@ class ObservationQueue:
                 readable.append(entry)
         return tuple(sorted(readable, key=lambda one: str(one.body["started_at"])))
 
+    def waiting_ids(self) -> frozenset[str]:
+        """The assignments with an observation still waiting, by file name alone.
+
+        Cheaper than :meth:`pending`, which reads every body: the loop asks on
+        every tick, to go on naming that work in ``held_assignments`` until the
+        platform has its report (D-067, D-414). An entry set aside into
+        ``failed/`` is not waiting, and is not named.
+        """
+        if not self._directory.exists():
+            return frozenset()
+        return frozenset(path.stem for path in self._directory.glob("*.json"))
+
     def discard(self, assignment_id: str) -> None:
         """Forget an observation the platform has acknowledged.
 

@@ -17,7 +17,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from meridian.reliability.fault_model import silenced_until
+from meridian.reliability.fault_model import ROUND_RECOVERY_WITHIN, silenced_until
 from meridian.reliability.faults import (
     FaultVerdict,
     Gathered,
@@ -31,6 +31,7 @@ from meridian.store.fault_evidence import (
     find_first_heartbeat_after,
     find_first_round_after,
     find_heartbeat_times,
+    find_listened,
     find_pass_classes,
     find_reported,
     find_reported_misses_between,
@@ -42,10 +43,12 @@ from meridian.store.stations import Connection
 __all__ = [
     "AlertAnswer",
     "AlertHistory",
+    "ScheduleHistory",
     "check_faults",
     "first_rise",
     "gather_evidence",
     "prometheus_alert_history",
+    "prometheus_schedule_history",
 ]
 
 MARGIN = timedelta(minutes=5)
@@ -69,9 +72,18 @@ class AlertAnswer:
 AlertHistory = Callable[[str, datetime, datetime], list[float]]
 """Every sampled instant, in epoch seconds, an alert was firing between two."""
 
+ScheduleHistory = Callable[[datetime, datetime], list[float]]
+"""Every completion of the scheduling task, in epoch seconds, seen between two."""
+
 STATION_OFFLINE_ALERT = "StationOffline"
+SCHEDULE_COMPLETED = 'meridian_job_last_success_timestamp_seconds{task="schedule"}'
+"""The jobs service's own word for when it last scheduled, quiet rounds included."""
+
 PROMETHEUS_STEP_S = 5
 PROMETHEUS_TIMEOUT_S = 10.0
+SCRAPED_WITHIN = timedelta(seconds=60)
+"""How long after a task completes its metric is surely scraped."""
+
 PROMETHEUS_CHUNK = timedelta(hours=12)
 """One ``query_range`` at most: Prometheus refuses more than 11,000 points a
 query, which at a five-second step is fifteen hours."""
@@ -83,6 +95,7 @@ def check_faults(
     *,
     now: datetime,
     alerts: AlertHistory | None = None,
+    schedules: ScheduleHistory | None = None,
 ) -> tuple[FaultVerdict, ...]:
     """Judge every fault, in ledger order.
 
@@ -94,6 +107,8 @@ def check_faults(
         alerts: Where to read when an alert fired, or ``None`` not to ask. Read
             once for the whole run, not once a fault: a seventy-two hour run
             has tens of thousands of windows.
+        schedules: Where to read when a scheduling task completed, or ``None``
+            not to ask, which leaves a quiet round unseen.
 
     Raises:
         OSError: Prometheus could not be reached.
@@ -101,7 +116,9 @@ def check_faults(
     """
     return tuple(
         judge_gathered(one)
-        for one in gather_evidence(conn, faults, now=now, alerts=alerts)
+        for one in gather_evidence(
+            conn, faults, now=now, alerts=alerts, schedules=schedules
+        )
     )
 
 
@@ -111,6 +128,7 @@ def gather_evidence(
     *,
     now: datetime,
     alerts: AlertHistory | None = None,
+    schedules: ScheduleHistory | None = None,
 ) -> tuple[Gathered, ...]:
     """Read every fault's evidence, in ledger order, without judging it.
 
@@ -126,7 +144,7 @@ def gather_evidence(
         by_target.setdefault((one.run_id, one.target), []).append(one)
     firing = _station_offline_history(faults, now, alerts)
     return tuple(
-        _gather_platform(conn, one, now)
+        _gather_platform(conn, one, now, schedules)
         if one.on_platform
         else _gather_station(
             conn,
@@ -196,6 +214,7 @@ def _gather_station(
         round_ends={one.began: one.wrote for one in rounds if one.wrote},
         classifications=find_pass_classes(conn, touched),
         reported=find_reported(conn, touched),
+        listened=find_listened(conn, touched),
         as_of=now,
         alert_fired_at=answer.fired_at if answer else None,
         alert_already_firing=bool(answer and answer.already_firing),
@@ -204,8 +223,14 @@ def _gather_station(
     return Gathered(fault, evidence, alongside)
 
 
-def _gather_platform(conn: Connection, fault: InjectedFault, now: datetime) -> Gathered:
+def _gather_platform(
+    conn: Connection,
+    fault: InjectedFault,
+    now: datetime,
+    schedules: ScheduleHistory | None,
+) -> Gathered:
     closed = fault.closed_at
+    asked = schedules if fault.kind == "scheduler_down" and closed else None
     evidence = PlatformEvidence(
         first_heartbeat_after=None
         if closed is None
@@ -217,8 +242,37 @@ def _gather_platform(conn: Connection, fault: InjectedFault, now: datetime) -> G
             conn, start=fault.opened_at, end=closed or now
         ),
         as_of=now,
+        first_schedule_after=_first_schedule(asked, closed, now)
+        if asked and closed
+        else None,
+        schedule_asked=asked is not None,
     )
     return Gathered(fault, evidence)
+
+
+def _first_schedule(
+    schedules: ScheduleHistory, closed: datetime, now: datetime
+) -> datetime | None:
+    """The first scheduling task completed at or after ``closed``, if one was."""
+    until = min(closed + ROUND_RECOVERY_WITHIN + SCRAPED_WITHIN, now)
+    after = [one for one in schedules(closed, until) if one >= closed.timestamp()]
+    return datetime.fromtimestamp(min(after), UTC) if after else None
+
+
+def prometheus_schedule_history(base_url: str) -> ScheduleHistory:
+    """A :data:`ScheduleHistory` reading the jobs service's last-success metric.
+
+    The sample's value is the completion's own time, so a scrape's delay does
+    not blur it.
+    """
+
+    def history(start: datetime, end: datetime) -> list[float]:
+        if start >= end:
+            return []
+        samples = _query_range(base_url, SCHEDULE_COMPLETED, start, end)
+        return sorted({float(value) for _, value in samples})
+
+    return history
 
 
 def prometheus_alert_history(base_url: str) -> AlertHistory:
@@ -242,9 +296,21 @@ def prometheus_alert_history(base_url: str) -> AlertHistory:
 
 def _firing(base_url: str, name: str, start: datetime, end: datetime) -> list[float]:
     """The instants in one range at which ``name`` was firing."""
+    firing = f'ALERTS{{alertname="{name}",alertstate="firing"}}'
+    return [
+        stamp
+        for stamp, value in _query_range(base_url, firing, start, end)
+        if value == "1"
+    ]
+
+
+def _query_range(
+    base_url: str, expression: str, start: datetime, end: datetime
+) -> list[tuple[float, str]]:
+    """Every sample of ``expression`` in one range, as its instant and value."""
     query = urllib.parse.urlencode(
         {
-            "query": f'ALERTS{{alertname="{name}",alertstate="firing"}}',
+            "query": expression,
             "start": f"{start.timestamp():.3f}",
             "end": f"{end.timestamp():.3f}",
             "step": str(PROMETHEUS_STEP_S),
@@ -254,10 +320,9 @@ def _firing(base_url: str, name: str, start: datetime, end: datetime) -> list[fl
     with urllib.request.urlopen(url, timeout=PROMETHEUS_TIMEOUT_S) as response:
         body = json.load(response)
     return [
-        float(stamp)
+        (float(stamp), str(value))
         for series in body.get("data", {}).get("result", [])
         for stamp, value in series.get("values", [])
-        if value == "1"
     ]
 
 

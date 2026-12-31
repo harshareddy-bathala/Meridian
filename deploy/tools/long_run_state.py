@@ -16,8 +16,10 @@ judged as one. ``--resume`` is the way back into a run whose tool stopped:
 - it reads ``run.json``;
 - it mends and closes any platform fault the ledger left open, marked ``ended:
   restart`` as the simulator marks its own (D-189);
-- it carries on from the wall clock, skipping what fell in the gap and
-  recording the gap.
+- it records the gap, and the run's clock stops for it: what was due after the
+  tool's last act is done after the gap, shifted by it, so a resumed run still
+  watches its full hours and the report, which leaves every gap out of the
+  length, can count them (D-414).
 
 Pure where it decides anything, so ``tests/unit/test_long_run_watch.py`` pins
 it without Docker.
@@ -86,6 +88,16 @@ def read_state(out: Path) -> RunState:
     """
     stored = json.loads((out / RUN_FILE).read_text("utf-8"))
     return RunState(**stored)
+
+
+def gap_seconds(interruptions: list[dict[str, str]]) -> float:
+    """How long the tool was stopped for, summed over every recorded gap."""
+    return sum(
+        (
+            datetime.fromisoformat(one["to"]) - datetime.fromisoformat(one["from"])
+        ).total_seconds()
+        for one in interruptions
+    )
 
 
 def left_open(ledger: str) -> list[dict[str, object]]:

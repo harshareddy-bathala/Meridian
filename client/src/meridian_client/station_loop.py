@@ -161,7 +161,7 @@ class StationLoop:
         self._record = record
         self._executor = executor
         self._queue = queue
-        self._captures = CaptureSequence(record, executor)
+        self._captures = CaptureSequence(record, executor, waiting=queue.waiting_ids)
 
     def executing(self) -> Assignment | None:
         """What the station is receiving right now, or ``None``."""
@@ -213,7 +213,8 @@ class StationLoop:
             accepted = self._record.accept(response.assignments)
             uploads = self._uploads
             queue = uploads.queue if uploads is not None else None
-            run = submit_pending(self._transport, self._queue, now, queue)
+            let_go = self._captures.let_go
+            run = submit_pending(self._transport, self._queue, now, queue, let_go)
             stop = run.stop_reason
             if stop is None and uploads is not None:
                 stop = uploads.send_next(self._transport).stop_reason
