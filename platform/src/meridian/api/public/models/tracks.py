@@ -52,6 +52,10 @@ class TrackPoint(BaseModel):
     crosses the antimeridian jumps sign between two points; the reader splits
     the line there."""
 
+    alt_km: int
+    """The satellite's height above the ellipsoid, to a whole kilometre. The
+    reader draws from it how much of the Earth the satellite can see (D-411)."""
+
 
 class SatelliteTrack(BaseModel):
     """One satellite's sampled ground track, from the response's ``at``."""

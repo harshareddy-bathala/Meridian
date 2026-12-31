@@ -29,6 +29,7 @@ from typing import Literal, Self
 from pydantic import BaseModel
 
 from meridian.api.public.models.reliability import NotMeasuredFigure
+from meridian.orbit.solar import subsolar_point
 from meridian.store.conditions_reads import PublishedSample
 
 __all__ = [
@@ -37,10 +38,14 @@ __all__ = [
     "PublicConditions",
     "PublicSample",
     "PublicSampleSource",
+    "SubsolarPosition",
 ]
 
 POINT_DECIMALS = 1
 """Decimal places a sample's point is published to: MSP's coarsest (D-082)."""
+
+SUN_DECIMALS = 2
+"""Decimal places the subsolar point is published to (``orbit/solar.py``)."""
 
 NO_KP_REASON = (
     "No planetary K index has been ingested. `meridian-ingest follow` on the ingest"
@@ -99,14 +104,39 @@ class PublicSample(BaseModel):
         )
 
 
+class SubsolarPosition(BaseModel):
+    """Where the Sun is overhead, computed here, for drawing the edge of night."""
+
+    at: datetime
+    """The minute it was computed for, floored from the platform's clock."""
+
+    lat_deg: float
+    lon_deg: float
+    """Both to a hundredth of a degree, which is as good as the formula is."""
+
+    @classmethod
+    def at_minute(cls, now: datetime) -> Self:
+        """The subsolar point at the minute ``now`` falls in."""
+        at = now.replace(second=0, microsecond=0)
+        point = subsolar_point(at)
+        return cls(
+            at=at,
+            lat_deg=round(point.lat_deg, SUN_DECIMALS),
+            lon_deg=round(point.lon_deg, SUN_DECIMALS),
+        )
+
+
 class PublicConditions(BaseModel):
-    """The latest Kp, and the latest cloud cover at each point asked about."""
+    """The latest Kp, the latest cloud cover at each point, and where the Sun is."""
 
     status: Literal["computed"] = "computed"
     as_of: datetime
     kp: PublicSample | NotMeasuredFigure
     cloud_cover: list[PublicSample]
     """Empty when no point's forecast covers ``as_of``."""
+
+    sun: SubsolarPosition
+    """Computed, not published by a source, so it names none (D-411)."""
 
     @classmethod
     def from_rows(
@@ -122,6 +152,7 @@ class PublicConditions(BaseModel):
             if latest is None
             else PublicSample.from_row(latest),
             cloud_cover=[PublicSample.from_row(one) for one in cloud],
+            sun=SubsolarPosition.at_minute(as_of),
         )
 
 

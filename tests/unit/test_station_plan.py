@@ -136,7 +136,7 @@ class StubOrbit:
     ) -> list[SubPoint]:
         del end, step_s
         lat = float("nan") if element_set.satellite_id in self.unplaceable else 10.0
-        return [SubPoint(t=start, lat_deg=lat, lon_deg=20.0)]
+        return [SubPoint(t=start, lat_deg=lat, lon_deg=20.0, alt_km=820.0)]
 
 
 def a_model_document(**changes: object) -> dict[str, object]:

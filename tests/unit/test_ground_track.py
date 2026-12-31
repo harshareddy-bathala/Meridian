@@ -50,6 +50,18 @@ def test_the_satellite_is_overhead_at_every_point_of_its_ground_track(
         assert angle.elevation_deg == pytest.approx(90.0, abs=0.05)
 
 
+def test_the_height_is_the_distance_straight_up(
+    service: SkyfieldOrbitService, iss: ElementSet
+) -> None:
+    """From the ground beneath it, the range to a satellite overhead is its height."""
+    for point in service.ground_track(iss, T0, T0 + timedelta(minutes=5), step_s=60.0):
+        below = GroundSite(lat_deg=point.lat_deg, lon_deg=point.lon_deg, alt_m=0.0)
+        angle = service.look_angles(
+            iss, below, point.t, point.t + timedelta(seconds=1), step_s=1.0
+        )[0]
+        assert point.alt_km == pytest.approx(angle.range_km, abs=0.5)
+
+
 def test_a_track_stays_inside_the_orbits_inclination(
     service: SkyfieldOrbitService, iss: ElementSet
 ) -> None:

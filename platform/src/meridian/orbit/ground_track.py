@@ -44,12 +44,14 @@ def sub_satellite_track(
     )
     track = []
     for t in sample_times:
-        below = wgs84.subpoint_of(satellite.at(timescale.from_datetime(t)))
+        above = satellite.at(timescale.from_datetime(t))
+        below = wgs84.subpoint_of(above)
         track.append(
             SubPoint(
                 t=t,
                 lat_deg=float(below.latitude.degrees),
                 lon_deg=float(below.longitude.degrees),
+                alt_km=float(wgs84.height_of(above).km),
             )
         )
     return track
