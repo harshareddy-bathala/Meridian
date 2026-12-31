@@ -3,6 +3,7 @@ import { fetchAreas } from "./areas";
 import { fetchEventPage, type NetworkEvent } from "./events";
 import { Feed } from "./Feed";
 import { ImageryChanges } from "./Imagery";
+import { REFRESH_MS } from "./refresh";
 import { ReleaseNotes } from "./ReleaseNotes";
 import type { Route } from "./route";
 import { SnapshotNote } from "./SnapshotNote";
@@ -53,7 +54,7 @@ const olderEvents: LoadPage<NetworkEvent> = async (fetcher, cursor, signal) => {
 const eventKey = (one: NetworkEvent) => `${one.kind}:${one.ref}`;
 
 function useEventPages() {
-  const newest = usePolled("events-page", (fetcher, signal) => fetchEventPage(fetcher, null, signal));
+  const newest = usePolled("events-page", (fetcher, signal) => fetchEventPage(fetcher, null, signal), REFRESH_MS, ["events"]);
   const pages = useOlderPages(olderEvents, newest.value?.nextCursor ?? null);
   return { newest, ...pages, events: mergeOnce(newest.value?.events ?? [], pages.older, eventKey) };
 }

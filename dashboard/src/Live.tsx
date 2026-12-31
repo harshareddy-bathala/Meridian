@@ -5,9 +5,11 @@ import { fetchEvents } from "./events";
 import { Feed } from "./Feed";
 import { Fleet } from "./Fleet";
 import { formatDay, formatFrequency } from "./format";
+import { LiveBadge } from "./LiveBadge";
 import { TodayFigures, Week } from "./LiveFigures";
 import { Clock, Orbits, Overhead } from "./LiveNow";
 import { fetchOpenWarnings, type NetworkWarning } from "./networkWarnings";
+import { REFRESH_MS } from "./refresh";
 import type { Route } from "./route";
 import { fetchNetworkPasses } from "./schedule";
 import { SimBadge } from "./SimBadge";
@@ -65,12 +67,12 @@ export function Warnings({ warnings, go }: { warnings: NetworkWarning[]; go: Go 
 function useLive() {
   const reads = {
     directory: useStations(),
-    tracks: usePolled("tracks", fetchTracks, TRACKS_REFRESH_MS),
-    passes: usePolled("network-passes", fetchNetworkPasses),
-    aggregates: usePolled("aggregates", fetchAggregates),
-    events: usePolled("events", fetchEvents),
-    conditions: usePolled("conditions", fetchConditions),
-    warnings: usePolled("open-warnings", fetchOpenWarnings),
+    tracks: usePolled("tracks", fetchTracks, TRACKS_REFRESH_MS, ["tracks"]),
+    passes: usePolled("network-passes", fetchNetworkPasses, REFRESH_MS, ["passes"]),
+    aggregates: usePolled("aggregates", fetchAggregates, REFRESH_MS, ["passes"]),
+    events: usePolled("events", fetchEvents, REFRESH_MS, ["events"]),
+    conditions: usePolled("conditions", fetchConditions, REFRESH_MS, ["conditions"]),
+    warnings: usePolled("open-warnings", fetchOpenWarnings, REFRESH_MS, ["warnings"]),
   };
   const all = Object.values(reads);
   const snapshot = all.reduce<Snapshot | null>((held, one) => oldest(held, one.snapshot), null);
@@ -163,7 +165,10 @@ export function Live({ go }: { go: Go }) {
     <section aria-labelledby="live-heading" className={snapshotClass("view", live.snapshot)}>
       <div className="live-heading">
         <h2 id="live-heading">Live</h2>
-        {live.snapshot === null && <Clock now={now} />}
+        <div className="live-state">
+          <LiveBadge snapshot={live.snapshot} />
+          {live.snapshot === null && <Clock now={now} />}
+        </div>
       </div>
       <SnapshotNote snapshot={live.snapshot} what="This view shows" />
       {live.errors.map((one) => (
