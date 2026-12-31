@@ -134,13 +134,7 @@ def judge_platform_fault(
     if closed is None:
         recovered = Check("recovered", None, "the fault never closed")
     elif fault.kind == "scheduler_down":
-        recovered = _within(
-            "scheduling round",
-            closed,
-            evidence.first_round_after,
-            ROUND_RECOVERY_WITHIN,
-            evidence.as_of,
-        )
+        recovered = _scheduler_recovered(closed, evidence)
     else:
         recovered = _within(
             "heartbeat from any station",
@@ -361,6 +355,29 @@ def _unattributable(
         ),
     )
     return next((reason for applies, reason in reasons if applies), None)
+
+
+def _scheduler_recovered(closed: datetime, evidence: PlatformEvidence) -> Check:
+    """Whether a scheduling round ran soon enough after the scheduler returned.
+
+    A round that decided nothing records no run (D-170): only the jobs service's
+    metric shows it, and without that a late record proves nothing (D-414).
+    """
+    known = (evidence.first_round_after, evidence.first_schedule_after)
+    found = _within(
+        "scheduling round",
+        closed,
+        min((one for one in known if one is not None), default=None),
+        ROUND_RECOVERY_WITHIN,
+        evidence.as_of,
+    )
+    if found.passed is False and not evidence.schedule_asked:
+        return Check(
+            "recovered",
+            None,
+            "no round recorded in time, and Prometheus was not asked for a quiet one",
+        )
+    return found
 
 
 def _within(

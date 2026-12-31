@@ -9,12 +9,15 @@ Reference: docs/DECISIONS.md D-189, D-190, D-192.
 
 from __future__ import annotations
 
+import io
+import json
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
+from meridian.reliability.fault_check import prometheus_schedule_history
 from meridian.reliability.faults import (
     FaultLedgerError,
     InjectedFault,
@@ -195,6 +198,18 @@ def test_a_round_still_reading_when_the_station_returned_owes_nothing() -> None:
     assert (
         check(judge_station_fault(fault(), returned_mid_round), "replanned")[0] is None
     )
+
+
+def test_work_given_by_a_round_that_saw_the_station_back_is_not_new_work() -> None:
+    """The second cloud run: began 0.3 s before the heartbeat, wrote 0.4 s after."""
+    given = work(decided=180)
+    across = evidence(work=(given,), rounds=(s(180),), round_ends={s(180): s(182)})
+    before = evidence(work=(given,), rounds=(s(180),), round_ends={s(180): s(180.5)})
+    unknown = evidence(work=(given,), rounds=(s(180),))
+
+    assert check(judge_station_fault(fault(), across), "no_new_work")[0] is True
+    assert check(judge_station_fault(fault(), before), "no_new_work")[0] is False
+    assert check(judge_station_fault(fault(), unknown), "no_new_work")[0] is False
 
 
 def test_work_already_taken_in_an_earlier_outage_is_not_owed_again() -> None:
@@ -470,10 +485,63 @@ def test_a_restarted_platform_must_hear_a_station_again() -> None:
 def test_a_stopped_scheduler_must_run_a_round_again() -> None:
     """Within ScheduledTaskStalled's fifteen minutes of starting again."""
     prompt = PlatformEvidence(None, s(300), (), s(3600))
-    stalled = PlatformEvidence(s(70), s(2000), (), s(3600))
+    stalled = PlatformEvidence(
+        s(70), s(2000), (), s(3600), first_schedule_after=s(1900), schedule_asked=True
+    )
+    never = PlatformEvidence(s(70), None, (), s(3600), schedule_asked=True)
 
     assert judge_platform_fault(platform_fault("scheduler_down"), prompt).passed
     assert not judge_platform_fault(platform_fault("scheduler_down"), stalled).passed
+    assert not judge_platform_fault(platform_fault("scheduler_down"), never).passed
+
+
+def test_a_quiet_round_counts_when_prometheus_saw_it() -> None:
+    """The second cloud run: three rounds decided nothing, so none was recorded."""
+    quiet = PlatformEvidence(
+        s(70), s(967), (), s(3600), first_schedule_after=s(62), schedule_asked=True
+    )
+    verdict = judge_platform_fault(platform_fault("scheduler_down"), quiet)
+
+    assert check(verdict, "recovered") == (
+        True,
+        "first scheduling round 2 s after it ended",
+    )
+
+
+def test_a_late_recorded_round_proves_nothing_when_prometheus_was_not_asked() -> None:
+    """Neither passed nor failed: the evidence cannot show a quiet round."""
+    unasked = PlatformEvidence(s(70), s(967), (), s(3600))
+    passed, detail = check(
+        judge_platform_fault(platform_fault("scheduler_down"), unasked), "recovered"
+    )
+
+    assert passed is None
+    assert "Prometheus was not asked" in detail
+
+
+def test_the_schedule_history_reads_completions_from_the_metric(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The value is the completion's instant; the sample's own time is not."""
+    asked: list[str] = []
+    body = {
+        "data": {
+            "result": [{"values": [[100, "40.5"], [105, "98.25"], [110, "98.25"]]}]
+        }
+    }
+
+    def answer(url: str, **_: object) -> io.BytesIO:
+        asked.append(url)
+        return io.BytesIO(json.dumps(body).encode())
+
+    monkeypatch.setattr("urllib.request.urlopen", answer)
+    history = prometheus_schedule_history("http://prometheus:9090/")
+
+    assert history(s(0), s(60)) == [40.5, 98.25]
+    assert "last_success_timestamp_seconds" in asked[0]
+    assert "schedule" in asked[0]
+    assert history(s(60), s(60)) == []
+    assert len(asked) == 1
 
 
 def test_no_reported_pass_during_a_platform_fault_may_be_a_miss() -> None:

@@ -143,6 +143,8 @@ def _platform(evidence: PlatformEvidence) -> dict[str, object]:
         "kind": "platform",
         "first_heartbeat_after": _optional_text(evidence.first_heartbeat_after),
         "first_round_after": _optional_text(evidence.first_round_after),
+        "first_schedule_after": _optional_text(evidence.first_schedule_after),
+        "schedule_asked": evidence.schedule_asked,
         "reported_misses": list(evidence.reported_misses),
         "as_of": _text(evidence.as_of),
     }
@@ -169,6 +171,9 @@ def _evidence(row: Row) -> StationEvidence | PlatformEvidence:
             first_round_after=_optional_instant(row["first_round_after"]),
             reported_misses=tuple(str(one) for one in _list(row, "reported_misses")),
             as_of=_instant(row["as_of"]),
+            # Absent from evidence sealed before D-414 gathered them.
+            first_schedule_after=_optional_instant(row.get("first_schedule_after")),
+            schedule_asked=bool(row.get("schedule_asked", False)),
         )
     classifications = row["classifications"]
     if not isinstance(classifications, Mapping):
