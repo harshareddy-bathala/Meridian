@@ -1,28 +1,28 @@
-import { useEffect, useRef, type ReactElement } from "react";
+import { lazy, Suspense, useEffect, useRef, type ReactElement } from "react";
 
 import { usePolled } from "./usePolled";
 import { fetchPlatformHealth } from "./health";
-import { Kiosk } from "./Kiosk";
-import { AreasView } from "./Areas";
-import { ChangesView } from "./Changes";
-import { ImageryView } from "./Imagery";
 import { Nav } from "./Nav";
-import { DataView } from "./Data";
-import { OwnerView } from "./Owner";
-import { PlanView } from "./Plan";
-import { ReportsView } from "./Reports";
-import { ResultsView } from "./Results";
-import { Live } from "./Live";
 import type { Route } from "./route";
-import { ScheduleView } from "./ScheduleTimeline";
-import { StationDetail } from "./StationDetail";
-import { StationList } from "./StationList";
-import { snapshotClass } from "./snapshot";
-import { SnapshotNote } from "./SnapshotNote";
-import { StationMap } from "./StationMap";
+import { SatelliteNamesProvider } from "./SatelliteName";
 import { useRoute } from "./useRoute";
-import { useStations } from "./useStations";
+import { ViewBoundary } from "./ViewBoundary";
 import { WaysIn } from "./WaysIn";
+
+// Each view is its own download, so a reader of one page does not fetch the
+// maps and tables of the other eleven.
+const Live = lazy(async () => ({ default: (await import("./Live")).Live }));
+const Stations = lazy(async () => ({ default: (await import("./Stations")).Stations }));
+const ScheduleView = lazy(async () => ({ default: (await import("./ScheduleTimeline")).ScheduleView }));
+const ResultsView = lazy(async () => ({ default: (await import("./Results")).ResultsView }));
+const AreasView = lazy(async () => ({ default: (await import("./Areas")).AreasView }));
+const ImageryView = lazy(async () => ({ default: (await import("./Imagery")).ImageryView }));
+const ChangesView = lazy(async () => ({ default: (await import("./Changes")).ChangesView }));
+const ReportsView = lazy(async () => ({ default: (await import("./Reports")).ReportsView }));
+const DataView = lazy(async () => ({ default: (await import("./Data")).DataView }));
+const PlanView = lazy(async () => ({ default: (await import("./Plan")).PlanView }));
+const OwnerView = lazy(async () => ({ default: (await import("./Owner")).OwnerView }));
+const Kiosk = lazy(async () => ({ default: (await import("./Kiosk")).Kiosk }));
 
 function PlatformStatus() {
   const { value, error, snapshot } = usePolled("health", fetchPlatformHealth);
@@ -38,50 +38,6 @@ function PlatformStatus() {
       <span>Database {value.database}</span>
       <span>v{value.version}</span>
     </p>
-  );
-}
-
-function Stations({ selectedId, go }: { selectedId: string | null; go: (route: Route) => void }) {
-  const { stations, fetchedAt, snapshot, error } = useStations();
-  const select = (stationId: string | null) => {
-    go({ view: "stations", stationId });
-  };
-  const selected = stations?.find((station) => station.stationId === selectedId) ?? null;
-  return (
-    <>
-      <section aria-labelledby="stations-heading" className={snapshotClass("", snapshot)}>
-        <h2 id="stations-heading">Stations</h2>
-        <SnapshotNote snapshot={snapshot} what="The station list and map show">
-          {" "}
-          Liveness and heartbeat ages are as of then.
-        </SnapshotNote>
-        {error !== null && (
-          <p role="alert">
-            The station directory could not be refreshed: {error}
-            {fetchedAt !== null && ` Showing the list as of ${fetchedAt.toLocaleTimeString()}.`}
-          </p>
-        )}
-        {stations === null || fetchedAt === null ? (
-          error === null && <p className="dim">Loading the station directory…</p>
-        ) : (
-          <>
-            <StationMap stations={stations} onSelect={select} />
-            <StationList
-              stations={stations}
-              now={fetchedAt}
-              selectedId={selectedId}
-              onSelect={select}
-            />
-          </>
-        )}
-      </section>
-      <StationDetail
-        station={selected}
-        onClear={() => {
-          select(null);
-        }}
-      />
-    </>
   );
 }
 
@@ -103,10 +59,14 @@ const VIEWS: Record<Route["view"], (route: Route, go: Go) => ReactElement> = {
 };
 
 function View({ route, go }: { route: Route; go: Go }) {
-  return VIEWS[route.view](route, go);
+  return (
+    <ViewBoundary key={route.view}>
+      <Suspense fallback={<p className="dim">Loading this page…</p>}>{VIEWS[route.view](route, go)}</Suspense>
+    </ViewBoundary>
+  );
 }
 
-export function App() {
+function Shell() {
   const [route, go] = useRoute();
   const content = useRef<HTMLElement>(null);
   const previous = useRef(route.view);
@@ -123,7 +83,7 @@ export function App() {
       <main className="kiosk-main" tabIndex={-1} ref={content}>
         <a href="#/live">Exit kiosk</a>
         <h1 className="visually-hidden">Meridian</h1>
-        <Kiosk go={go} />
+        <View route={route} go={go} />
       </main>
     );
   }
@@ -151,5 +111,13 @@ export function App() {
         <WaysIn />
       </main>
     </div>
+  );
+}
+
+export function App() {
+  return (
+    <SatelliteNamesProvider>
+      <Shell />
+    </SatelliteNamesProvider>
   );
 }
