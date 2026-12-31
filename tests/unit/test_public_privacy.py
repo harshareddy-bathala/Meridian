@@ -581,6 +581,7 @@ REVIEWED = {
         "window_end",
         "window_start",
     },
+    "LiveChange": {"at", "kinds"},
     "PublicEvent": {
         "assignment_id",
         "at",

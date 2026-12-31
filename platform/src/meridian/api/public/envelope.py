@@ -54,6 +54,7 @@ INVALID_QUERY = "invalid_query"
 METHOD_NOT_ALLOWED = "method_not_allowed"
 RATE_LIMITED = "rate_limited"
 SERVER_ERROR = "server_error"
+UNAVAILABLE = "unavailable"
 
 STATUS_FOR_PUBLIC_CODE = {
     NOT_FOUND: HTTPStatus.NOT_FOUND,
@@ -66,6 +67,9 @@ STATUS_FOR_PUBLIC_CODE = {
     # `server_error` is: each surface looks its statuses up in its own (D-202).
     RATE_LIMITED: HTTPStatus.TOO_MANY_REQUESTS,
     SERVER_ERROR: HTTPStatus.INTERNAL_SERVER_ERROR,
+    # The live stream's alone: no place left, or nothing to watch. Everything it
+    # would say is in the reads, so the reader polls them instead (D-410).
+    UNAVAILABLE: HTTPStatus.SERVICE_UNAVAILABLE,
 }
 """Every code the public API may send, and the status it is served at.
 

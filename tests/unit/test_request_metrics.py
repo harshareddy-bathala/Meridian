@@ -13,8 +13,12 @@ Reference: docs/DECISIONS.md D-109, D-111.
 
 from __future__ import annotations
 
+import time
+from collections.abc import Iterator
+
 import pytest
 from fastapi import APIRouter, FastAPI
+from fastapi.responses import StreamingResponse
 from fastapi.testclient import TestClient
 from prometheus_client import REGISTRY
 
@@ -161,3 +165,25 @@ def test_a_non_standard_method_is_labelled_other(method: str, expected: str) -> 
 def test_the_status_is_labelled_by_class(status: int, expected: str) -> None:
     """The class, never the exact status."""
     assert status_class_label(status) == expected
+
+
+def test_a_live_stream_is_timed_to_when_it_began_not_to_when_it_ended() -> None:
+    """A reader who stays an hour is not an hour's wait for an answer (D-410)."""
+    path = "/unit-request-metrics/stream"
+    app = FastAPI()
+    app.add_middleware(RequestMetricsMiddleware)
+
+    @app.get(path)
+    def stream() -> StreamingResponse:
+        def body() -> Iterator[str]:
+            yield "data: {}\n\n"
+            time.sleep(0.3)
+
+        return StreamingResponse(body(), media_type="text/event-stream")
+
+    TestClient(app).get(path)
+    seconds = REGISTRY.get_sample_value(
+        "meridian_http_request_duration_seconds_sum", {"route": path}
+    )
+    assert seconds is not None
+    assert seconds < 0.25

@@ -8213,6 +8213,46 @@ The dashboard draws four maps with Leaflet, flat, over OpenStreetMap's tile serv
 
 ---
 
+## D-410 — A live stream names what changed, and says nothing about a pass inside its minute
+
+**2026-12-31 · proposed** · *`meridian/api/{live_feed,stopping,rate_limits,request_metrics,app}.py`, `meridian/api/public/{live_stream,live_marks,models/live_stream,envelope}.py`, `meridian/store/live_reads.py`; `deploy/front/nginx.conf`; `docs/THREAT-MODEL.md` §7. Part 4 of the dashboard and site redesign. Applies D-054, D-093, D-202, D-210, D-282 and D-363.*
+
+The live page asked for every view again every thirty seconds, so it was up to thirty seconds late and mostly asked about nothing new.
+
+**Decision.** `GET /api/v1/live/stream` answers with server-sent events. Each `change` lists the views to read again, from `stations`, `passes`, `events`, `warnings`, `conditions` and `tracks`, and the minute it was sent in.
+
+- **It carries no figure.** The reads stay the only way to the data, so there is one decoder, one privacy review of each field, and one snapshot rule in an outage.
+- **Nothing about a pass moves inside its minute.** A decode, a classification, a diagnosed loss, a scheduling round and a revocation count from the minute after they were written; a pass begins and ends with its published window (D-093). Otherwise the moment a stream spoke would say to the second when a station lost its satellite, from which its position can be fitted.
+- **A change is a comparison, not a queued message.** Each view has a short fingerprint of what it draws on, and the six together are the event's id. A slow reader is told once about many changes. One that reconnects sends its last id and is told what moved meanwhile, by whichever worker answers and across a restart.
+- **One watch a worker,** reading every five seconds while anyone is listening and not at all otherwise. A stream adds no query. What concerns passes is read once a minute.
+- **A watch that cannot read ends its streams.** An open stream tells a reader "live". It is refused with `unavailable` (503) until the store answers, and the reader polls.
+- **Places are bounded:** 200 streams a worker, 10 an address. The front's connections go from 512 to 1024 to hold two workers' worth.
+- **The front passes it on unbuffered and never keeps it.** An `alive` event every ten quiet seconds lets a page tell a silent stream from a dead one.
+- **Stopping ends the streams first.** uvicorn waits for open responses, so without this every restart would take the whole graceful timeout of eight seconds. A conformance test stops a real server with a stream open.
+- **The latency histogram counts a stream to its first byte,** not to when its reader left.
+
+*Rejected: sending the data in the stream.* It would be a second public surface to review and decode, and could disagree with the first.
+
+*Rejected: resuming from the `/events` cursor.* It knows nothing of a new element set, a condition or a pass beginning, so a reconnecting reader would miss those.
+
+*Rejected: WebSockets.* Nothing is sent back, and `EventSource` reconnects by itself.
+
+---
+
+## D-411 — The API says how high each satellite is and where the Sun is overhead
+
+**2026-12-31 · proposed** · *`meridian/orbit/{solar,ground_track,types}.py`, `meridian/api/public/{tracks,models/tracks,models/conditions}.py`; `docs/THREAT-MODEL.md` §7. Part 4 of the redesign. Applies D-093, D-210, D-361.*
+
+A globe that shows what a satellite can see needs its height, and one that shows night needs the Sun. The browser computes neither (D-361).
+
+- **`alt_km` on each track point,** above the ellipsoid, to a whole kilometre. Tested against the range from the ground straight beneath.
+- **`sun` on `/conditions`:** the point where the Sun is overhead, for the current minute, to a hundredth of a degree.
+- **The Sun's place is the Astronomical Almanac's low-precision formula,** good to about 0.01° until 2050, and tested against published equinoxes, solstices and the equation of time. It is for display: no schedule, prediction or verdict reads it.
+
+*Rejected: Skyfield's ephemeris for the Sun.* A 17 MB download, for a line on a map a few pixels wide.
+
+---
+
 ## Open
 
 All four questions carried from `MSP-SPEC.md` §9 are now resolved.
@@ -8643,6 +8683,8 @@ All four questions carried from `MSP-SPEC.md` §9 are now resolved.
 | D-406 a received picture published as its own class, one scene per area, with its reception | `ingest/src/meridian_ingest/imagery/{model_checks,model_manifest,model_reception,sources,caption_received,received,publish}.py`; `platform/src/meridian/api/public/models/imagery.py`; `tests/unit/{test_imagery_endpoint_models,test_imagery_received}.py`; `dashboard/src/{imageryReception.ts,SceneReception.tsx,Imagery.tsx}` |
 | D-407 grouped navigation, a download for each view, satellites by name | `dashboard/src/{App,Nav,WaysIn,Live,LiveNow,Fleet,Stations,SatelliteName,ViewBoundary}.tsx`; `dashboard/src/{satelliteNames.ts,navigation.css}`; `deploy/front/snapshot-routes.txt`; `deploy/tools/front_warm.py`; `site/style.css`; `dashboard/src/{navigation,satelliteNames}.test.tsx`; `tests/unit/test_front_warm.py` |
 | D-408 the dashboard's maps on MapLibre GL, over an Earth this origin serves, with a pinned basemap | `dashboard/src/map/`; `dashboard/{public/assets/{earth,earth-night}/,vite.config.ts}`; `deploy/tools/{make_earth_tiles,fetch_basemap}.py`; `platform/src/meridian/api/{security_headers,basemap,app}.py`; `deploy/{docker-compose.yml,.env.example,front/nginx.conf}`; `tests/msp_conformance/test_{security_headers,basemap_serving}.py`; `tests/unit/test_{earth_tiles,fetch_basemap}.py`; `docs/OPERATIONS.md`; `ATTRIBUTION.md` |
+| D-410 a live stream names which views changed, holding what concerns passes to the whole minute | `platform/src/meridian/api/{live_feed,stopping,rate_limits,request_metrics,app}.py`; `platform/src/meridian/api/public/{live_stream,live_marks,models/live_stream,envelope}.py`; `platform/src/meridian/store/live_reads.py`; `deploy/front/nginx.conf`; `docs/THREAT-MODEL.md`; `docs/OPERATIONS.md`; `tests/unit/test_{live_feed,front_config,request_metrics,public_privacy}.py`; `tests/integration/test_live_marks.py`; `tests/msp_conformance/test_live_stream.py` |
+| D-411 satellite height and the subsolar point in the public API | `platform/src/meridian/orbit/{solar,ground_track,types}.py`; `platform/src/meridian/api/public/{tracks,models/tracks,models/conditions}.py`; `docs/THREAT-MODEL.md`; `tests/unit/test_{solar,ground_track,satellite_tracks,public_privacy}.py` |
 | D-414 the 72-hour run again: misses read as classification does, an honest dead receiver, the catalogue's age, a resumed clock, a host that does not upgrade | `platform/src/meridian/reliability/{faults,fault_model,fault_offline,fault_record,fault_check}.py`; `platform/src/meridian/store/fault_evidence.py`; `simulator/src/meridian_sim/executor.py`; `client/src/meridian_client/{capture_sequence,observation_queue,station_loop}.py`; `deploy/tools/{long_run,long_run_state,long_run_preflight}.py`; `deploy/cloud/aws/long-run-copy.sh`; `tests/unit/{test_reliability_faults,test_simulator_executor,test_station_loop,test_long_run,test_long_run_watch}.py`; `tests/integration/test_fault_gate.py` |
 
 **On the joint review.** `MSP-SPEC.md` required a joint review by all three team members before Phase 1 implementation began. That review did not take place as a meeting. D-012 through D-022 were written instead: every gap the review would have been convened to find is recorded above with its reasoning and its rejected alternative, and the specification is frozen at 0.1 by that written record.
