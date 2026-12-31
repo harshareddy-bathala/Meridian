@@ -95,6 +95,34 @@ def test_the_assets_a_page_and_a_stylesheet_name_are_found_once(
     assert warm.assets_of(css) == ["/assets/inter-c3.woff2", "/assets/x.svg"]
 
 
+def test_each_views_script_is_followed_from_the_script_that_loads_it(
+    warm: ModuleType,
+) -> None:
+    """A view is its own download, so the page names none of them."""
+    bodies = {
+        "/assets/index-a1.js": b'const d=["assets/Live-b2.js","assets/Live-c3.css"];'
+        b"import(`./Live-b2.js`);import('./Plan-d4.js')",
+        "/assets/Live-b2.js": b'import{t}from"./index-a1.js";import"./map-e5.js"',
+        "/assets/Live-c3.css": b"@font-face{src:url(/assets/inter-f6.woff2)}",
+    }
+    asked: list[str] = []
+
+    def fetch(path: str) -> object:
+        asked.append(path)
+        return warm.Answer(path, 200, "MISS", bodies.get(path, b""))
+
+    warm.every_asset(fetch, b'<script src="/assets/index-a1.js"></script>')
+
+    assert asked == [
+        "/assets/index-a1.js",
+        "/assets/Live-b2.js",
+        "/assets/Live-c3.css",
+        "/assets/Plan-d4.js",
+        "/assets/map-e5.js",
+        "/assets/inter-f6.woff2",
+    ]
+
+
 def _site(warm: ModuleType) -> dict[str, bytes]:
     """Two directory pages, a page with one script, and every route answering."""
     return {
