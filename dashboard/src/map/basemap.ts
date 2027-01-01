@@ -41,7 +41,9 @@ export function decodeBasemap(value: unknown): Basemap | null {
 /** The installed basemap, or null when there is none or it cannot be read. */
 export async function fetchBasemap(): Promise<Basemap | null> {
   try {
-    const response = await fetch(BASEMAP_MANIFEST, { headers: { Accept: "application/json" } });
+    const response = await fetch(BASEMAP_MANIFEST, {
+      headers: { Accept: "application/json" },
+    });
     return response.ok ? decodeBasemap(await response.json()) : null;
   } catch {
     return null;
@@ -61,20 +63,34 @@ const OVER_THE_EARTH = new Set([
   "places_subplace",
 ]);
 
-/** Names over imagery, the same in both themes: the Earth under them is. */
-const NAME = "#f4f2ec";
-const WATER_NAME = "#bcd6ee";
-const HALO = "rgba(8, 9, 13, 0.85)";
+/** How borders and names are painted: over the imagery, or on the chart. */
+export interface OverPaint {
+  border: string;
+  /** Country borders at this opacity, region borders at half of it. */
+  borderOpacity: number;
+  name: string;
+  waterName: string;
+  halo: string;
+}
 
-function overImagery(layer: LayerSpecification): LayerSpecification {
+/** Over imagery, the same in both themes: light names on a dark halo read over any ground. */
+export const OVER_IMAGERY: OverPaint = {
+  border: "#ffffff",
+  borderOpacity: 0.6,
+  name: "#f4f2ec",
+  waterName: "#bcd6ee",
+  halo: "rgba(8, 9, 13, 0.85)",
+};
+
+function repaint(layer: LayerSpecification, paint: OverPaint): LayerSpecification {
   if (layer.type === "line") {
     const country = layer.id === "boundaries_country";
     return {
       ...layer,
       paint: {
         ...layer.paint,
-        "line-color": "#ffffff",
-        "line-opacity": country ? 0.6 : 0.3,
+        "line-color": paint.border,
+        "line-opacity": country ? paint.borderOpacity : paint.borderOpacity / 2,
         "line-width": country ? 0.9 : 0.6,
       },
     };
@@ -92,21 +108,17 @@ function overImagery(layer: LayerSpecification): LayerSpecification {
     layout,
     paint: {
       ...layer.paint,
-      "text-color": water ? WATER_NAME : NAME,
-      "text-halo-color": HALO,
+      "text-color": water ? paint.waterName : paint.name,
+      "text-halo-color": paint.halo,
       "text-halo-width": 1.4,
       "text-halo-blur": 0.5,
     },
   };
 }
 
-/**
- * Borders and place names, drawn for imagery rather than for Protomaps' own
- * land colours: light names on a dark halo and pale borders read over ocean,
- * desert and forest alike, in either theme.
- */
-export function basemapLayers(): LayerSpecification[] {
+/** Borders and place names from the basemap, painted for the ground under them. */
+export function basemapLayers(paint: OverPaint = OVER_IMAGERY): LayerSpecification[] {
   return layers("basemap", namedFlavor("light"), { lang: "en" })
     .filter((layer) => OVER_THE_EARTH.has(layer.id))
-    .map(overImagery);
+    .map((layer) => repaint(layer, paint));
 }

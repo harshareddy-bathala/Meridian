@@ -23,11 +23,11 @@
 }
 
 /* The grounds, the ink, the spacing and the type are the site's, generated into
-   tokens.css from site/style.css (D-360). The signal colours there mean above
-   horizon, below horizon and predicted, so liveness does not borrow them: it
-   has its own tokens here, and always a text label beside the colour. */
+   tokens.css from site/style.css (D-360). The signal colours there mean a link
+   and a prediction, so liveness does not borrow them: it has its own tokens
+   here, and always a text label beside the colour. */
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   font-family: var(--sans);
   --online: #1f6f8b;
   --stale: #8a5a00;
@@ -40,14 +40,14 @@
   --warning: #b42318;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --online: #6fb7d1;
-    --stale: #d9a441;
-    --offline: #9aa0a8;
-    --snapshot: #f0915c;
-    --warning: #f97066;
-  }
+/* Dark by the reader's switch, not the system's setting, as on the site (D-344). */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --online: #6fb7d1;
+  --stale: #d9a441;
+  --offline: #9aa0a8;
+  --snapshot: #f0915c;
+  --warning: #f97066;
 }
 
 body {
@@ -154,53 +154,7 @@ td {
   background: var(--surface);
 }
 
-/* The MapLibre map (D-408). The canvas keeps the old map's frame; the
-   projection switch sits above it as two pressed-or-not buttons. */
-.meridian-map {
-  margin: 0 0 1.5rem;
-}
-
-.meridian-map-canvas {
-  height: min(60vh, 28rem);
-  border: 1px solid var(--rule);
-  background: var(--surface);
-}
-
-.meridian-map-tools {
-  display: flex;
-  gap: var(--space-2);
-  margin-block-end: var(--space-2);
-}
-
-.meridian-map-tools button {
-  min-height: var(--target);
-  padding: 0 var(--space-4);
-  border: 1px solid var(--rule);
-  border-radius: var(--radius-pill);
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-
-.meridian-map-tools button[aria-pressed="true"] {
-  border-color: var(--ink);
-  background: var(--ink);
-  color: var(--bg);
-}
-
-.meridian-map-tools button:focus-visible {
-  outline: 2px solid var(--ink);
-  outline-offset: 2px;
-}
-
-/* MapLibre's popup takes the page's ground and ink, in both themes. Its credit
-   keeps MapLibre's own light pill, whose icon is drawn dark: legible on both. */
-.meridian-map .maplibregl-popup-content {
-  background: var(--bg);
-  color: var(--ink);
-  font: var(--step--1) / 1.4 var(--sans);
-}
+/* The MapLibre map and its controls are styled in design.css (D-408, D-409). */
 
 .graticule {
   stroke: var(--rule);
@@ -549,21 +503,7 @@ button:not(:disabled), summary { cursor: pointer; }
   color: var(--ink);
 }
 
-/* The live page (D-361 to D-363). */
-.clock {
-  margin: 0 0 var(--space-2);
-  font-family: var(--mono);
-  font-size: var(--step-2);
-  font-variant-numeric: tabular-nums;
-}
-
-.overhead {
-  margin-block-end: var(--space-4);
-  font-variant-numeric: tabular-nums;
-}
-
-.under-way,
-.orbits,
+/* The live page (D-361 to D-363); its top is in design.css. */
 .feed {
   padding-inline-start: var(--space-5);
 }
@@ -574,35 +514,6 @@ button:not(:disabled), summary { cursor: pointer; }
 
 .figure h4 {
   margin: 0 0 var(--space-2);
-}
-
-/* A satellite and its next ninety minutes: ink, never a liveness colour or the
-   site's signal colours, which mean above and below the horizon. A satellite
-   from a stale orbit is hollow and dashed, so the warning survives without
-   colour. */
-.track {
-  stroke: var(--muted);
-  stroke-width: 1.5;
-  stroke-dasharray: 4 3;
-  fill: none;
-}
-
-/* The diamond is drawn by a box inside the marker. Leaflet places the marker
-   itself with an inline transform, and CSS applies a `rotate` before
-   `transform`, which would turn that translation by 45° too. */
-.satellite::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  box-sizing: border-box;
-  rotate: 45deg;
-  background: var(--ink);
-  border: 2px solid var(--bg);
-}
-
-.satellite-stale::before {
-  background: var(--bg);
-  border: 2px dashed var(--ink);
 }
 
 /* Small charts: one series in ink, a hollow mark for a day not settled. */
@@ -930,81 +841,13 @@ button:not(:disabled), summary { cursor: pointer; }
   margin-top: var(--space-2);
 }
 
-.pass-label {
-  font: 0.75rem/1.5 var(--mono);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--muted);
-  margin: 0 0 var(--space-2);
-}
-
-.live-heading {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-3);
-  flex-wrap: wrap;
-  margin-bottom: var(--space-4);
-}
-
-.live-heading h2, .live-heading .clock { margin: 0; }
-.live-state { display: flex; align-items: center; gap: var(--space-3); }
-.live-heading .clock { font-size: var(--step-1); color: var(--ink-dim); }
-
-.overhead {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  border-block: 1px solid var(--rule);
-  padding-block: var(--space-3);
-  gap: var(--space-4);
-  overflow-wrap: anywhere;
-}
-
-.overhead > div + div {
-  border-inline-start: 1px solid var(--rule);
-  padding-inline-start: var(--space-4);
-}
-
-.overhead p:last-child, .under-way { margin: 0; }
-.under-way { list-style: none; padding: 0; max-height: 8rem; overflow-y: auto; }
-.countdown { display: block; font-weight: 500; }
-.under-way li + li { margin-top: var(--space-2); }
-
 .station-map-canvas[data-tiles="loaded"] .graticule { stroke-opacity: 0.25; }
 .station-map-canvas { border-radius: var(--radius-2); }
 .station-map figcaption { margin-top: var(--space-2); font-size: var(--step--1); }
 
 @media (max-width: 39.9375rem) {
   .plan-form label, .plan-form button { flex-basis: 100%; }
-  .overhead { grid-template-columns: 1fr; gap: var(--space-3); }
-  .overhead > div + div { padding: 0; border: 0; }
-  .overhead .pass-label { margin-bottom: var(--space-1); }
   .station-map-canvas { height: clamp(16rem, 40svh, 22rem); }
-}
-
-@media (max-width: 63.9375rem) {
-  .pass-summary .figure { margin-bottom: var(--space-4); }
-}
-
-@media (min-width: 64rem) {
-  .live-network {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(15rem, 29%);
-    gap: var(--space-4);
-    margin-bottom: var(--space-4);
-  }
-  .live-network .station-map { grid-area: 1 / 1; margin: 0; }
-  .live-network .station-map-canvas { height: clamp(25rem, 36vw, 33rem); }
-  .pass-summary { grid-area: 1 / 2; display: flex; flex-direction: column; }
-  .pass-summary .overhead { flex: 1; }
-  .countdown { margin-top: var(--space-2); font-size: var(--step-0); }
-  .overhead { grid-template-columns: 1fr; padding: 0; border: 0; }
-  .overhead > div {
-    padding: var(--space-4);
-    border: 1px solid var(--rule);
-    border-radius: var(--radius-1);
-  }
-  .overhead > div + div { border-inline-start: 1px solid var(--rule); }
 }
 
 /* Keep attribution readable against both the map and the offline grid. */

@@ -4,32 +4,31 @@
 import { describe, expect, it } from "vitest";
 
 import { BASEMAP_GLYPHS, BASEMAP_TILES, basemapLayers, decodeBasemap } from "./basemap";
-import { graticuleCollection } from "./geometry";
-import { buildStyle, type MapColours } from "./mapStyle";
-import { stationPoints, stationRings } from "./stationFeatures";
-
-const COLOURS: MapColours = {
-  ground: "#000001",
-  surface: "#000002",
-  rule: "#000003",
-  ink: "#000004",
-  online: "#000005",
-  stale: "#000006",
-  offline: "#000007",
-  simulated: "#000008",
-};
-const DATA = { graticule: graticuleCollection(), stations: stationPoints([]), rings: stationRings([]) };
+import { buildStyle } from "./mapStyle";
+import { COLOURS, EMPTY_STYLE_DATA as DATA } from "./style.test-data";
 
 describe("the basemap's manifest", () => {
   it("is read when it is the schema this build knows", () => {
-    expect(decodeBasemap({ schema: "basemap-1", build: "20261215", max_zoom: 6, attribution: "x" })).toEqual({
+    expect(
+      decodeBasemap({
+        schema: "basemap-1",
+        build: "20261215",
+        max_zoom: 6,
+        attribution: "x",
+      }),
+    ).toEqual({
       build: "20261215",
       maxZoom: 6,
     });
   });
 
   it("is refused, and the map goes without, when it is anything else", () => {
-    for (const value of [null, "basemap-1", { schema: "basemap-2", build: "1", max_zoom: 6 }, { schema: "basemap-1" }]) {
+    for (const value of [
+      null,
+      "basemap-1",
+      { schema: "basemap-2", build: "1", max_zoom: 6 },
+      { schema: "basemap-1" },
+    ]) {
       expect(decodeBasemap(value)).toBeNull();
     }
   });
@@ -60,26 +59,49 @@ describe("the layers over the Earth", () => {
 });
 
 describe("a style with the basemap", () => {
-  const style = buildStyle(COLOURS, "globe", DATA, true, true);
+  const style = buildStyle(COLOURS, DATA, { projection: "globe", earth: true, basemap: true, ground: "imagery" });
 
   it("reads its tiles and fonts from this origin", () => {
     expect(style.glyphs).toBe(BASEMAP_GLYPHS);
     expect(style.glyphs?.startsWith("/basemap/")).toBe(true);
-    expect(style.sources.basemap).toMatchObject({ type: "vector", url: BASEMAP_TILES });
+    expect(style.sources.basemap).toMatchObject({
+      type: "vector",
+      url: BASEMAP_TILES,
+    });
     expect(BASEMAP_TILES).toBe("pmtiles:///basemap/world.pmtiles");
   });
 
-  it("draws names over the graticule and under every station", () => {
+  it("draws names over the graticule, under every station, and names the satellites on top", () => {
     const ids = style.layers.map((layer) => layer.id);
     const names = ids.indexOf("places_country");
     expect(names).toBeGreaterThan(ids.indexOf("graticule"));
     expect(names).toBeLessThan(ids.indexOf("station-rings"));
-    expect(ids.at(-1)).toBe("stations");
+    expect(names).toBeLessThan(ids.indexOf("stations"));
+    expect(ids.at(-1)).toBe("satellite-names");
   });
 
   it("is absent, fonts and all, when the platform has none", () => {
-    const without = buildStyle(COLOURS, "globe", DATA, true);
+    const without = buildStyle(COLOURS, DATA, { projection: "globe", earth: true, basemap: false, ground: "imagery" });
     expect(without.glyphs).toBeUndefined();
     expect(without.sources.basemap).toBeUndefined();
+  });
+});
+
+describe("the chart", () => {
+  const chart = buildStyle(COLOURS, DATA, { projection: "globe", earth: true, basemap: true, ground: "chart" });
+
+  it("draws land and sea from the basemap in the page's colours, and no imagery", () => {
+    const ids = chart.layers.map((layer) => layer.id);
+    expect(ids.slice(0, 4)).toEqual(["ground", "chart-land", "chart-water", "chart-coast"]);
+    expect(chart.sources.earth).toBeUndefined();
+    expect(chart.layers[0]?.paint).toEqual({ "background-color": COLOURS.water });
+    // The night is on the ground, under every name and mark.
+    expect(ids.indexOf("night")).toBe(4);
+  });
+
+  it("falls back to the imagery when the platform has no basemap", () => {
+    const bare = buildStyle(COLOURS, DATA, { projection: "globe", earth: true, basemap: false, ground: "chart" });
+    expect(bare.layers.map((layer) => layer.id)).toContain("earth");
+    expect(bare.layers.map((layer) => layer.id)).not.toContain("chart-land");
   });
 });

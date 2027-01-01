@@ -5,7 +5,7 @@
 // and never simulated. No Kp is said in words, never drawn as a zero (D-086).
 
 import { getJson, type Fetcher } from "./api";
-import { asNumber, asObject, asString, type Fields } from "./decode";
+import { asNumber, asObject, asString, DecodeError, type Fields } from "./decode";
 
 export interface Sample {
   value: number | null;
@@ -19,8 +19,16 @@ export interface Sample {
   source: { name: string; licence: string; termsUrl: string };
 }
 
+/** Where the Sun is overhead, computed by the platform for one instant (D-411). */
+export interface SubsolarPoint {
+  at: number;
+  latDeg: number;
+  lonDeg: number;
+}
+
 export interface Conditions {
   asOf: string;
+  sun: SubsolarPoint;
   /** A sample, or the reason there is none. */
   kp: Sample | { notMeasured: string };
   cloudCover: Sample[];
@@ -50,6 +58,15 @@ function decodeSample(value: unknown, path: string): Sample {
   };
 }
 
+function decodeSun(value: unknown, path: string): SubsolarPoint {
+  const fields = asObject(value, path);
+  const at = Date.parse(asString(fields, "at", path));
+  if (Number.isNaN(at)) {
+    throw new DecodeError(`${path}.at`, "an instant");
+  }
+  return { at, latDeg: asNumber(fields, "lat_deg", path), lonDeg: asNumber(fields, "lon_deg", path) };
+}
+
 export function decodeConditions(body: unknown): Conditions {
   const path = "conditions";
   const fields = asObject(body, path);
@@ -60,6 +77,7 @@ export function decodeConditions(body: unknown): Conditions {
   }
   return {
     asOf: asString(fields, "as_of", path),
+    sun: decodeSun(fields.sun, `${path}.sun`),
     kp: kp.status === "not_measured" ? { notMeasured: asString(kp, "reason", `${path}.kp`) } : decodeSample(kp, `${path}.kp`),
     cloudCover: cloud.map((one, index) => decodeSample(one, `${path}.cloud_cover[${String(index)}]`)),
   };

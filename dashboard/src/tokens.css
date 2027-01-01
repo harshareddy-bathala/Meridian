@@ -32,16 +32,18 @@
   --ink-dim: #3D424A;
   --muted: #5A5F69;
   --simulated: #5B3FA0;
+  --signal: #1F6F47;
+  --trace: #7F5A1C;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #08090D;
-    --surface: #101319;
-    --rule: #333944;
-    --ink: #E8E6E1;
-    --ink-dim: #A9A6A0;
-    --muted: #787E8A;
-    --simulated: #B9A3EC;
-  }
+:root[data-theme="dark"] {
+  --bg: #08090D;
+  --surface: #101319;
+  --rule: #333944;
+  --ink: #E8E6E1;
+  --ink-dim: #A9A6A0;
+  --muted: #787E8A;
+  --simulated: #B9A3EC;
+  --signal: #6BB88A;
+  --trace: #C99A4E;
 }

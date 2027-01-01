@@ -1,13 +1,15 @@
+import { useMemo } from "react";
+
 import { fetchAggregates } from "./aggregates";
-import { ConditionsFigure } from "./Conditions";
+import { ConditionsCard } from "./Conditions";
 import { fetchConditions } from "./conditions";
 import { fetchEvents } from "./events";
 import { Feed } from "./Feed";
-import { Fleet } from "./Fleet";
 import { formatDay, formatFrequency } from "./format";
-import { LiveBadge } from "./LiveBadge";
+import { OrbitsCard } from "./LiveCards";
 import { TodayFigures, Week } from "./LiveFigures";
-import { Clock, Orbits, Overhead } from "./LiveNow";
+import { LiveStage } from "./LiveStage";
+import type { SkyData } from "./map/skyFeatures";
 import { fetchOpenWarnings, type NetworkWarning } from "./networkWarnings";
 import { REFRESH_MS } from "./refresh";
 import type { Route } from "./route";
@@ -15,8 +17,7 @@ import { fetchNetworkPasses } from "./schedule";
 import { SimBadge } from "./SimBadge";
 import { SnapshotNote } from "./SnapshotNote";
 import { oldest, snapshotClass, type Snapshot } from "./snapshot";
-import { StationMap } from "./StationMap";
-import { fetchTracks, type SatelliteTrack } from "./tracks";
+import { fetchTracks } from "./tracks";
 import { useNow } from "./useNow";
 import { usePolled } from "./usePolled";
 import { useStations } from "./useStations";
@@ -29,9 +30,6 @@ import { useStations } from "./useStations";
 // figures, are the results page's (D-365).
 // Measured and simulated figures are stated apart, each simulated one marked
 // (rule 5), and every absence is a sentence (D-086).
-
-/** One empty list, so the map's effects do not see a new one every second. */
-const EMPTY_TRACKS: SatelliteTrack[] = [];
 
 /** Tracks are sampled once a minute on the platform (D-361). */
 const TRACKS_REFRESH_MS = 60_000;
@@ -83,55 +81,61 @@ function useLive() {
 
 type LiveReads = ReturnType<typeof useLive>;
 
-// Freeze positions when a refresh fails. A snapshot without a timestamp
-// cannot tell us where to draw a satellite.
-function mapSatellites(tracks: LiveReads["tracks"], now: Date) {
-  const time = tracks.snapshot ? tracks.snapshot.takenAt : tracks.error ? tracks.fetchedAt : now;
-  return {
-    tracks: time && tracks.value ? tracks.value.satellites : EMPTY_TRACKS,
-    nowMs: time?.getTime() ?? 0,
-  };
+/**
+ * What the map draws. Held at the moment the tracks are from when a refresh
+ * failed or the front served a kept copy: a satellite is never drawn where an
+ * old track only guesses it is. A copy that does not say when it is from draws
+ * no satellite at all.
+ */
+function useSky(live: LiveReads): SkyData {
+  const { tracks, passes, conditions } = live;
+  const isHeld = tracks.snapshot !== null || tracks.error !== null;
+  const heldAtMs = isHeld ? (tracks.fetchedAt?.getTime() ?? null) : null;
+  return useMemo(
+    () => ({
+      tracks: isHeld && heldAtMs === null ? [] : (tracks.value?.satellites ?? []),
+      passes: passes.value ?? [],
+      sun: conditions.value?.sun ?? null,
+      heldAtMs,
+    }),
+    [tracks.value, passes.value, conditions.value, isHeld, heldAtMs],
+  );
 }
 
-function PassTiming({ live, now }: { live: LiveReads; now: Date }) {
-  if (live.passes.error || live.snapshot) {
-    return <p className="dim">Current and next passes are unavailable until live updates resume.</p>;
+/** Why no pass is named: a kept copy or a failed read cannot say what is under way now. */
+function passesNote(live: LiveReads): string | null {
+  if (live.passes.error !== null || live.snapshot !== null) {
+    return "Current and next passes are unavailable until live updates resume.";
   }
-  if (live.passes.value === null) return <p className="dim">Loading the schedule…</p>;
-  return <Overhead passes={live.passes.value} now={now} names={live.names} />;
+  return live.passes.value === null ? "Loading the schedule…" : null;
 }
 
-function NowSection({ live, now, go }: { live: LiveReads; now: Date; go: Go }) {
-  const stations = live.directory.stations;
-  const satellites = mapSatellites(live.tracks, now);
+function NowSection({ live, now, go, turning }: { live: LiveReads; now: Date; go: Go; turning: boolean }) {
+  const { directory, tracks, conditions } = live;
+  const note = passesNote(live);
   return (
     <>
-      <div className="live-network">
-        <div className="pass-summary">
-          <PassTiming live={live} now={now} />
-          <div className="figure">
-            <h3><a href="#/stations">Stations</a></h3>
-            {stations === null ? <p className="dim">Loading the station directory…</p> : <Fleet stations={stations} />}
-          </div>
-        </div>
-        {stations !== null && (
-          <StationMap
-            stations={stations}
-            onSelect={(stationId) => {
-              go({ view: "stations", stationId });
-            }}
-            // Always given, empty until the tracks load, so the map fits the world
-            // from its first draw rather than the stations.
-            satellites={satellites}
-          />
-        )}
-      </div>
-      <div className="figures">
-        <div className="figure">
-          <h3>Orbits</h3>
-          {live.tracks.value !== null && <Orbits tracks={live.tracks.value} />}
-        </div>
-        {live.conditions.value !== null && <ConditionsFigure conditions={live.conditions.value} />}
+      <LiveStage
+        stations={directory.stations}
+        stationsReadAt={directory.fetchedAt}
+        satellites={tracks.value?.satellites.length ?? null}
+        passes={{
+          passes: note === null ? live.passes.value : null,
+          note,
+          readAt: live.passes.fetchedAt,
+          names: live.names,
+        }}
+        sky={useSky(live)}
+        now={now}
+        snapshot={live.snapshot}
+        onSelect={(stationId) => {
+          go({ view: "stations", stationId });
+        }}
+        turning={turning}
+      />
+      <div className="live-below">
+        <OrbitsCard tracks={tracks.value} readAt={tracks.fetchedAt} now={now} />
+        <ConditionsCard conditions={conditions.value} readAt={conditions.fetchedAt} now={now} />
       </div>
     </>
   );
@@ -158,25 +162,18 @@ function FiguresSection({ live }: { live: LiveReads }) {
   );
 }
 
-export function Live({ go }: { go: Go }) {
+export function Live({ go, turning = false }: { go: Go; turning?: boolean }) {
   const live = useLive();
   const now = useNow(1000);
   return (
     <section aria-labelledby="live-heading" className={snapshotClass("view", live.snapshot)}>
-      <div className="live-heading">
-        <h2 id="live-heading">Live</h2>
-        <div className="live-state">
-          <LiveBadge snapshot={live.snapshot} />
-          {live.snapshot === null && <Clock now={now} />}
-        </div>
-      </div>
       <SnapshotNote snapshot={live.snapshot} what="This view shows" />
       {live.errors.map((one) => (
         <p role="alert" key={one}>
           {one}
         </p>
       ))}
-      <NowSection live={live} now={now} go={go} />
+      <NowSection live={live} now={now} go={go} turning={turning} />
       <FiguresSection live={live} />
       <h3>What just happened</h3>
       {live.events.value !== null && <Feed events={live.events.value} names={live.names} go={go} />}

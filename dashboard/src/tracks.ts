@@ -2,17 +2,22 @@
 //
 // /api/v1/satellites/tracks: a point a minute for ninety minutes, sampled on
 // the platform by the orbit service. The browser propagates nothing: between
-// two points it draws a straight line, which at a minute's spacing is within a
-// few kilometres of the ground track at the scale a world map is read at.
+// two points it follows the great circle, which at a minute's spacing is within
+// a few kilometres of the ground track at the scale a world map is read at.
+// Past the last point there is no position, and the view says the track has
+// expired rather than letting the satellite vanish (D-409).
 
 import { getJson, type Fetcher } from "./api";
 import { asBoolean, asNumber, asObject, asOneOf, asString, DecodeError } from "./decode";
+import { alongGreatCircle, unwrap, type LonLat } from "./map/geometry";
 
 export interface TrackPoint {
   /** Milliseconds since the epoch, so a point is compared without parsing. */
   t: number;
   latDeg: number;
   lonDeg: number;
+  /** Height above the ellipsoid, to the kilometre (D-411). */
+  altKm: number;
 }
 
 export interface SatelliteTrack {
@@ -45,7 +50,12 @@ function decodePoint(value: unknown, path: string): TrackPoint {
   if (Number.isNaN(t)) {
     throw new DecodeError(`${path}.t`, "an instant");
   }
-  return { t, latDeg: asNumber(fields, "lat_deg", path), lonDeg: asNumber(fields, "lon_deg", path) };
+  return {
+    t,
+    latDeg: asNumber(fields, "lat_deg", path),
+    lonDeg: asNumber(fields, "lon_deg", path),
+    altKm: asNumber(fields, "alt_km", path),
+  };
 }
 
 function asArray(value: unknown, path: string): unknown[] {
@@ -94,56 +104,43 @@ export async function fetchTracks(fetcher: Fetcher, signal: AbortSignal): Promis
   return decodeTracks(await getJson(fetcher, "/api/v1/satellites/tracks", "the satellite tracks", signal));
 }
 
-/** Longitude east into -180..180. */
-function wrap(lonDeg: number): number {
-  return ((((lonDeg + 180) % 360) + 360) % 360) - 180;
+/** Where a satellite is drawn: the point under it, and its height. */
+export interface Place {
+  latDeg: number;
+  lonDeg: number;
+  altKm: number;
 }
 
 /**
- * Where the satellite is at ``nowMs``, between the two points around it; null
- * outside the track, where nothing was sampled. Longitude is interpolated the
- * short way round, so a satellite crossing the antimeridian does not sweep
- * back across the map.
+ * Where the satellite is at ``nowMs``, along the great circle between the two
+ * points around it; null outside the track, where nothing was sampled.
  */
-export function positionAt(track: TrackPoint[], nowMs: number): { latDeg: number; lonDeg: number } | null {
-  for (let index = 1; index < track.length; index += 1) {
-    const before = track[index - 1];
-    const after = track[index];
-    if (before !== undefined && after !== undefined && before.t <= nowMs && nowMs <= after.t) {
-      const share = after.t === before.t ? 0 : (nowMs - before.t) / (after.t - before.t);
-      const dLon = wrap(after.lonDeg - before.lonDeg);
-      return {
-        latDeg: before.latDeg + (after.latDeg - before.latDeg) * share,
-        lonDeg: wrap(before.lonDeg + dLon * share),
-      };
-    }
+export function positionAt(track: TrackPoint[], nowMs: number): Place | null {
+  const next = track.findIndex((one) => nowMs <= one.t);
+  const after = track[next];
+  if (after === undefined) {
+    return null;
   }
-  return null;
+  const before = track[next - 1];
+  if (before === undefined) {
+    return after.t === nowMs ? { latDeg: after.latDeg, lonDeg: after.lonDeg, altKm: after.altKm } : null;
+  }
+  const share = (nowMs - before.t) / (after.t - before.t);
+  const [lonDeg, latDeg] = alongGreatCircle([before.lonDeg, before.latDeg], [after.lonDeg, after.latDeg], share);
+  return { latDeg, lonDeg, altKm: before.altKm + (after.altKm - before.altKm) * share };
 }
 
-/**
- * The track as lines a map can draw: split wherever it crosses the
- * antimeridian, so no line is drawn across the whole map between +179° and
- * -179°. Only the part from ``nowMs`` on is kept, since the rest is behind it.
- */
-export function trackLines(track: TrackPoint[], nowMs: number): [number, number][][] {
-  // From the last point at or before now, so the line starts under the satellite.
-  const passed = track.filter((one) => one.t <= nowMs).length;
-  const ahead = track.slice(Math.max(0, passed - 1));
-  const lines: [number, number][][] = [];
-  let current: [number, number][] = [];
-  for (const point of ahead) {
-    const last = current[current.length - 1];
-    if (last !== undefined && Math.abs(point.lonDeg - last[1]) > 180) {
-      lines.push(current);
-      current = [];
-    }
-    current.push([point.latDeg, point.lonDeg]);
-  }
-  if (current.length > 1) {
-    lines.push(current);
-  }
-  return lines.filter((line) => line.length > 1);
+/** When the track ran out, if it has by ``nowMs``; null while it still covers now. */
+export function expiredAt(track: TrackPoint[], nowMs: number): number | null {
+  const last = track[track.length - 1];
+  return last !== undefined && last.t < nowMs ? last.t : null;
+}
+
+/** The track from where the satellite is at ``nowMs`` to its end, as one unbroken line. */
+export function trackAhead(track: TrackPoint[], nowMs: number): LonLat[] {
+  const here = positionAt(track, nowMs);
+  const ahead = track.filter((one) => one.t > nowMs).map((one): LonLat => [one.lonDeg, one.latDeg]);
+  return unwrap(here === null ? ahead : [[here.lonDeg, here.latDeg], ...ahead]);
 }
 
 /** "orbit 6 h old", "orbit 2.4 days old", with the warning a stale one deserves. */

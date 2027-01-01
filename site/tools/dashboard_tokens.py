@@ -14,9 +14,9 @@ dashboard imports before its own stylesheet. The output is committed, as
 `shell.py`'s is, so the dashboard builds from its own directory alone and the
 image needs nothing from `site/` (D-360).
 
-Themes: the site sets dark by its toggle only (D-344), and the dashboard has no
-toggle, so it follows the system. The site's `:root[data-theme="dark"]` values
-are written under `prefers-color-scheme: dark`.
+Themes: both surfaces open light and turn dark by their own switch (D-344,
+D-409), so the site's `:root[data-theme="dark"]` values are written under the
+same selector.
 
 Run:  python site/tools/dashboard_tokens.py           rewrite in place
       python site/tools/dashboard_tokens.py --check   exit 1 if it is stale
@@ -51,9 +51,9 @@ SCALE = [
     "--mono",
 ]
 
-# The colours they share, set per theme. The site's signal, alert and trace
-# mean above horizon, below horizon and predicted (site/brand/README.md), so
-# the dashboard does not take them: liveness and warnings have their own.
+# The colours they share, set per theme. The site's signal and trace mean a link
+# and a prediction (site/brand/README.md), and the globe draws both (D-409).
+# Liveness and warnings are neither, and have colours of their own.
 COLOURS = [
     "--bg",
     "--surface",
@@ -62,6 +62,8 @@ COLOURS = [
     "--ink-dim",
     "--muted",
     "--simulated",
+    "--signal",
+    "--trace",
 ]
 
 SCALE_SELECTOR = ":root"
@@ -133,9 +135,9 @@ def render(site_css: str) -> str:
     dark = pick(rules, DARK_SELECTOR, COLOURS)
     lines = [HEADER, ":root {"]
     lines += [f"  {name}: {value};" for name, value in root]
-    lines += ["}", "", "@media (prefers-color-scheme: dark) {", "  :root {"]
-    lines += [f"    {name}: {value};" for name, value in dark]
-    lines += ["  }", "}", ""]
+    lines += ["}", "", f"{DARK_SELECTOR} {{"]
+    lines += [f"  {name}: {value};" for name, value in dark]
+    lines += ["}", ""]
     return "\n".join(lines)
 
 

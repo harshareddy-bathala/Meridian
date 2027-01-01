@@ -100,16 +100,19 @@ describe("the conditions", () => {
     const conditions = decodeConditions({
       status: "computed",
       as_of: "2026-11-02T10:00:00Z",
+      sun: { at: "2026-11-02T10:00:00Z", lat_deg: -14.8, lon_deg: 25.9 },
       kp: { status: "not_measured", reason: "No Kp has been ingested." },
       cloud_cover: [],
     });
     expect(conditions.kp).toEqual({ notMeasured: "No Kp has been ingested." });
+    expect(conditions.sun).toEqual({ at: Date.parse("2026-11-02T10:00:00Z"), latDeg: -14.8, lonDeg: 25.9 });
   });
 
   it("carry each value's source, and a published gap as the gap", () => {
     const conditions = decodeConditions({
       status: "computed",
       as_of: "2026-11-02T10:00:00Z",
+      sun: { at: "2026-11-02T10:00:00Z", lat_deg: -14.8, lon_deg: 25.9 },
       kp: kpSample,
       cloud_cover: [{ ...kpSample, quantity: "cloud_cover", unit: "%", value: null, missing_reason: "gap" }],
     });

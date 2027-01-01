@@ -1,22 +1,22 @@
-// The dashboard's map (D-408): one engine, MapLibre GL, for the globe and the
-// flat map, replacing Leaflet view by view.
+// The dashboard's map (D-408, D-409): one engine, MapLibre GL, for the globe
+// and the flat map, and for the chart and the imagery.
 //
-// Everything drawn comes from this origin: the Earth tiles under /assets/earth/
-// and the GeoJSON the page builds from the public API. Where WebGL is missing
-// the map says so, and the view's own list, which every map view has, carries
-// the same facts. mapEngine.ts builds the map; this file only holds it.
+// Everything drawn comes from this origin: the Earth tiles under /assets/earth/,
+// the basemap under /basemap/, and the GeoJSON the page builds from the public
+// API. Where WebGL is missing the map says so, and the view's own list, which
+// every map view has, carries the same facts. mapEngine.ts builds the map and
+// useMapEngine.ts holds it; this file is what the reader sees around it.
 
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import type { GeoJSONSource } from "maplibre-gl";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import "maplibre-gl/dist/maplibre-gl.css";
 
 import type { Station } from "../stations";
-import { createEngine, type Engine, type Latest } from "./mapEngine";
-import type { Projection } from "./mapStyle";
-import { stationBounds, stationPoints, stationRings } from "./stationFeatures";
-import { hasWebGL } from "./webgl";
+import type { Latest } from "./mapEngine";
+import type { Ground, Projection } from "./mapStyle";
+import { EMPTY_SKY, type SkyData } from "./skyFeatures";
+import { useEngine, useFirstView, useSky, useStationData, useTurn, type MapStatus } from "./useMapEngine";
 
-export type MapStatus = "loading" | "ready" | "no-webgl" | "failed";
+export type { MapStatus } from "./useMapEngine";
 
 interface Props {
   stations: Station[];
@@ -26,116 +26,129 @@ interface Props {
   /** The projection the map opens with; the reader can switch it. */
   initialProjection?: Projection;
   /** A sentence under the map. */
-  caption?: ReactNode;
+  caption?: ReactNode | undefined;
+  /** Satellites, their tracks and the passes under way, when the view has them. */
+  sky?: SkyData;
+  /** Turn the globe slowly while this holds: the kiosk's, until somebody touches it. */
+  turning?: boolean;
 }
 
 /** What the map says in place of itself, by status; nothing while it works. */
 export const MAP_NOTES: Partial<Record<MapStatus, string>> = {
-  "no-webgl": "This browser cannot draw the map: it needs WebGL. The list below has every station.",
-  failed: "The map could not be drawn. The list below has every station.",
+  "no-webgl": "This browser cannot draw the map: it needs WebGL. The table below has what it would show.",
+  failed: "The map could not be drawn. The table below has what it would show.",
 };
 
-function reducedMotion(): boolean {
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+interface Choice<T extends string> {
+  label: string;
+  value: T;
+  options: readonly (readonly [T, string])[];
+  onChange: (next: T) => void;
 }
 
-function useEngine(container: RefObject<HTMLDivElement | null>, latest: RefObject<Latest>) {
-  const engine = useRef<Engine | null>(null);
-  const [status, setStatus] = useState<MapStatus>(() => (hasWebGL() ? "loading" : "no-webgl"));
-  useEffect(() => {
-    const node = container.current;
-    if (node === null || !hasWebGL()) {
-      return;
-    }
-    let disposed = false;
-    createEngine(node, () => latest.current, {
-      onReady: () => {
-        setStatus("ready");
-      },
-      onFailed: () => {
-        setStatus((now) => (now === "ready" ? now : "failed"));
-      },
-    })
-      .then((created) => {
-        if (disposed) {
-          created.dispose();
-        } else {
-          engine.current = created;
-        }
-      })
-      .catch(() => {
-        if (!disposed) {
-          setStatus("failed");
-        }
-      });
-    return () => {
-      disposed = true;
-      engine.current?.dispose();
-      engine.current = null;
-    };
-  }, [container, latest]);
-  return { engine, status };
-}
-
-export function MeridianMap({ stations, onSelect, label, initialProjection = "mercator", caption }: Props) {
-  const container = useRef<HTMLDivElement>(null);
-  const [projection, setProjection] = useState<Projection>(initialProjection);
-  // Through a ref, so new props reach the map's handlers without rebuilding it.
-  const latest = useRef<Latest>({ stations, onSelect, projection });
-  useEffect(() => {
-    latest.current = { stations, onSelect, projection };
-  }, [stations, onSelect, projection]);
-  const { engine, status } = useEngine(container, latest);
-  const fitted = useRef(false);
-
-  // New stations: the same sources, new data. Fitted once; then the reader owns the view.
-  useEffect(() => {
-    const map = engine.current?.map;
-    if (map === undefined || status !== "ready") {
-      return;
-    }
-    void map.getSource<GeoJSONSource>("stations")?.setData(stationPoints(stations));
-    void map.getSource<GeoJSONSource>("rings")?.setData(stationRings(stations));
-    const bounds = stationBounds(stations);
-    if (!fitted.current && bounds !== null) {
-      fitted.current = true;
-      map.fitBounds(bounds, { maxZoom: 4, padding: 48, animate: !reducedMotion() });
-    }
-  }, [engine, stations, status]);
-
-  useEffect(() => {
-    engine.current?.map.setProjection({ type: projection });
-  }, [engine, projection]);
-
-  const note = MAP_NOTES[status];
+function Segmented<T extends string>({ label, value, options, onChange }: Choice<T>) {
   return (
-    <figure className="meridian-map">
-      {status !== "no-webgl" && (
-        <>
-          <ProjectionSwitch projection={projection} onChange={setProjection} />
-          <div ref={container} className="meridian-map-canvas" role="region" aria-label={label} />
-        </>
-      )}
-      {(note ?? caption) !== undefined && <figcaption className="dim">{note ?? caption}</figcaption>}
-    </figure>
-  );
-}
-
-function ProjectionSwitch({ projection, onChange }: { projection: Projection; onChange: (next: Projection) => void }) {
-  return (
-    <div className="meridian-map-tools" role="group" aria-label="Map projection">
-      {(["globe", "mercator"] as const).map((one) => (
+    <div className="segmented" role="group" aria-label={label}>
+      {options.map(([one, text]) => (
         <button
           key={one}
           type="button"
-          aria-pressed={projection === one}
+          aria-pressed={value === one}
           onClick={() => {
             onChange(one);
           }}
         >
-          {one === "globe" ? "Globe" : "Flat"}
+          {text}
         </button>
       ))}
     </div>
+  );
+}
+
+const PROJECTIONS = [
+  ["globe", "Globe"],
+  ["mercator", "Flat"],
+] as const;
+
+const GROUNDS = [
+  ["chart", "Chart"],
+  ["imagery", "Imagery"],
+] as const;
+
+/** What each mark on the map means, in words beside it. */
+function Legend({ sky, night }: { sky: boolean; night: boolean }) {
+  return (
+    <ul className="map-legend" aria-label="Key">
+      {sky && (
+        <>
+          <li>
+            <span className="key key-track" aria-hidden="true" /> Predicted track, next 90 minutes
+          </li>
+          <li>
+            <span className="key key-footprint" aria-hidden="true" /> Satellite above the horizon
+          </li>
+          <li>
+            <span className="key key-link" aria-hidden="true" /> Pass under way, predicted
+          </li>
+          {night && (
+            <li>
+              <span className="key key-night" aria-hidden="true" /> Night
+            </li>
+          )}
+        </>
+      )}
+      <li>
+        <span className="key key-station" aria-hidden="true" /> Station
+      </li>
+      <li>
+        <span className="key key-simulated" aria-hidden="true" /> Simulated station
+      </li>
+    </ul>
+  );
+}
+
+/** The map's own state: what the reader chose, and the map that draws it. */
+function useMeridianMap(props: Props) {
+  const { stations, onSelect, sky = EMPTY_SKY } = props;
+  const initialProjection = props.initialProjection ?? "mercator";
+  const container = useRef<HTMLDivElement>(null);
+  const [projection, setProjection] = useState<Projection>(initialProjection);
+  const [ground, setGround] = useState<Ground>("chart");
+  // Through a ref, so new props reach the map's handlers without rebuilding it.
+  const latest = useRef<Latest>({ stations, onSelect, projection, sky, ground });
+  useEffect(() => {
+    latest.current = { stations, onSelect, projection, sky, ground };
+  }, [stations, onSelect, projection, sky, ground]);
+  const { engine, status, basemap } = useEngine(container, latest);
+  useStationData(engine, status, stations);
+  useSky(engine, status, latest, sky);
+  useFirstView(engine, status, stations, initialProjection === "globe");
+  useTurn(engine, status, props.turning === true && projection === "globe");
+  useEffect(() => {
+    engine.current?.map.setProjection({ type: projection });
+  }, [engine, projection]);
+  useEffect(() => {
+    engine.current?.restyle();
+  }, [engine, ground]);
+  return { container, status, basemap, projection, setProjection, ground, setGround, sky };
+}
+
+export function MeridianMap(props: Props) {
+  const { container, status, basemap, projection, setProjection, ground, setGround, sky } = useMeridianMap(props);
+  const note = MAP_NOTES[status] ?? props.caption;
+  return (
+    <figure className="meridian-map">
+      {status !== "no-webgl" && (
+        <div className="meridian-map-frame">
+          <div className="meridian-map-tools">
+            <Segmented label="Projection" value={projection} options={PROJECTIONS} onChange={setProjection} />
+            {basemap && <Segmented label="Earth" value={ground} options={GROUNDS} onChange={setGround} />}
+          </div>
+          <div ref={container} className="meridian-map-canvas" role="region" aria-label={props.label} />
+        </div>
+      )}
+      {status === "ready" && <Legend sky={sky !== EMPTY_SKY} night={sky.sun !== null} />}
+      {note !== undefined && <figcaption className="dim">{note}</figcaption>}
+    </figure>
   );
 }

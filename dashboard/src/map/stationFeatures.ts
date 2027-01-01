@@ -56,3 +56,16 @@ export function stationBounds(stations: Station[]): [number, number, number, num
   const lats = stations.map((one) => one.latDeg);
   return [Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)];
 }
+
+/**
+ * Where a globe should face: a physical station if there is one, since it is
+ * the one a reader comes to see, and otherwise the middle of the fleet.
+ */
+export function stationsFacing(stations: Station[]): [number, number] {
+  const physical = stations.find((one) => !one.simulated);
+  if (physical !== undefined) {
+    return [physical.lonDeg, physical.latDeg];
+  }
+  const [west, south, east, north] = stationBounds(stations) ?? [0, 0, 0, 0];
+  return [(west + east) / 2, (south + north) / 2];
+}

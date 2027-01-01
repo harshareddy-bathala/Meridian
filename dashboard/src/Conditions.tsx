@@ -1,5 +1,6 @@
 import { describeSample, type Conditions, type Sample } from "./conditions";
 import { formatDay } from "./format";
+import { Card } from "./LiveCards";
 
 // The world outside the stations: the geomagnetic index and the cloud over them.
 // Each is published by others and credited to them (D-134); none is Meridian's
@@ -18,10 +19,9 @@ function Credit({ sample }: { sample: Sample }) {
   );
 }
 
-export function ConditionsFigure({ conditions }: { conditions: Conditions }) {
+function Measured({ conditions }: { conditions: Conditions }) {
   return (
-    <div className="figure">
-      <h3>Conditions</h3>
+    <>
       <p>
         {"notMeasured" in conditions.kp ? (
           <span className="dim">Kp: not measured. {conditions.kp.notMeasured}</span>
@@ -44,6 +44,20 @@ export function ConditionsFigure({ conditions }: { conditions: Conditions }) {
           ))}
         </ul>
       )}
-    </div>
+    </>
+  );
+}
+
+interface CardProps {
+  conditions: Conditions | null;
+  readAt: Date | null;
+  now: Date;
+}
+
+export function ConditionsCard({ conditions, readAt, now }: CardProps) {
+  return (
+    <Card id="conditions-card" title="Conditions" readAt={readAt} now={now}>
+      {conditions === null ? <p className="dim">Loading the conditions…</p> : <Measured conditions={conditions} />}
+    </Card>
   );
 }
