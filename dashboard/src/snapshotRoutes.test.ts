@@ -31,6 +31,7 @@ import { fetchNetworkReliability, fetchStationCapture } from "./reliability";
 import { fetchResults } from "./results";
 import { fetchLatestHeartbeat, fetchNetworkPasses, fetchUpcomingAssignments } from "./schedule";
 import { fetchLatestRun } from "./scheduleRun";
+import { fetchSatelliteNames } from "./satelliteNames";
 import { fetchStationSchedule } from "./stationSchedule";
 import { fetchAllStations } from "./stations";
 import { fetchTracks } from "./tracks";
@@ -75,6 +76,7 @@ async function requests(): Promise<string[]> {
     fetchConditions(fetcher, signal),
     fetchInsights(fetcher, signal),
     fetchTracks(fetcher, signal),
+    fetchSatelliteNames(fetcher, signal),
     fetchNetworkPasses(fetcher, signal),
     fetchAggregates(fetcher, signal),
     fetchEvents(fetcher, signal),

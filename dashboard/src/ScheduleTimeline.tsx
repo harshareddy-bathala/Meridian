@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { formatDay, formatWindow } from "./format";
 import type { Route } from "./route";
+import { SatelliteName, useSatelliteName } from "./SatelliteName";
 import { describeValue, type Explanation as Explanation_ } from "./schedule";
 import { fetchLatestRun, type ScheduleRun } from "./scheduleRun";
 import { SimBadge } from "./SimBadge";
@@ -55,6 +56,7 @@ interface TimelineProps {
 }
 
 function Timeline({ schedule, selected, onSelect }: TimelineProps) {
+  const nameOf = useSatelliteName();
   const start = Date.parse(schedule.start);
   const span = Date.parse(schedule.end) - start;
   const x = (iso: string) => Math.max(0, Math.min(WIDTH, ((Date.parse(iso) - start) / span) * WIDTH));
@@ -75,7 +77,7 @@ function Timeline({ schedule, selected, onSelect }: TimelineProps) {
             onClick={() => { onSelect(assignment.assignmentId); }}>
             <rect x={left} y={row * ROW + 4} width={Math.max(4, x(assignment.endAt) - left)} height={ROW - 8} />
             <text x={left + 6} y={row * ROW + ROW / 2 + 4}>
-              {assignment.satelliteId} · {String(entry.maxElevationDeg)}° · {assignment.decision}
+              {nameOf(assignment.satelliteId)} · {String(entry.maxElevationDeg)}° · {assignment.decision}
             </text>
           </g>
         );
@@ -97,7 +99,7 @@ function EntryList({ schedule, selected, onSelect }: TimelineProps) {
               onSelect(assignment.assignmentId);
             }}
           >
-            {formatWindow(assignment.startAt, assignment.endAt)} {assignment.satelliteId}
+            {formatWindow(assignment.startAt, assignment.endAt)} <SatelliteName id={assignment.satelliteId} />
           </button>{" "}
           <span className={`badge badge-${assignment.decision}`}>{assignment.decision}</span>
         </li>
@@ -138,7 +140,7 @@ export function Explanation({ entry }: { entry: ScheduleEntry }) {
   return (
     <aside className="explanation" aria-label="Why this pass">
       <h3>
-        {assignment.satelliteId}, {formatWindow(assignment.startAt, assignment.endAt)}{" "}
+        <SatelliteName id={assignment.satelliteId} />, {formatWindow(assignment.startAt, assignment.endAt)}{" "}
         <span className={`badge badge-${assignment.decision}`}>{assignment.decision}</span>{" "}
         {assignment.simulated && <SimBadge />}
       </h3>

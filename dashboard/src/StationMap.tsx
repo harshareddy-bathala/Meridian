@@ -67,7 +67,8 @@ export function useLeafletMap() {
   // A callback ref rather than an effect: the map belongs to the element's
   // lifetime, and React 19 runs the returned cleanup when the element goes.
   const attach = useCallback((node: HTMLDivElement) => {
-    const map = L.map(node, { worldCopyJump: true }).setView([20, 0], 2);
+    // A route change can remove the map while a zoom transition is pending.
+    const map = L.map(node, { worldCopyJump: true, zoomSnap: 0.25, zoomAnimation: false }).setView([20, 0], 2);
     drawGraticule(map);
     addTiles(map, setTileStatus);
     // Tracks under the stations, positions over them: a station stays clickable.
@@ -141,7 +142,7 @@ function useStationMarkers(
       fitted.current = true;
       // Capped at 4 so a lone station is shown with its region around it, and
       // a tile-less map still has graticule lines on screen.
-      map.fitBounds(bounds, { maxZoom: 4, padding: [32, 32] });
+      map.fitBounds(bounds, { animate: false, maxZoom: 4, padding: [32, 32] });
     }
   }, [view, stations, fit]);
 }
@@ -193,7 +194,7 @@ export function StationMap({ stations, onSelect, satellites }: MapProps) {
   const note = tileNote(tileStatus, "Stations");
   return (
     <figure className="station-map">
-      <div ref={attach} className="station-map-canvas" role="region"
+      <div ref={attach} className="station-map-canvas" data-tiles={tileStatus} role="region"
         aria-label={satellites === undefined ? "Map of stations" : "Map of stations, and of satellites with their next ninety minutes"}
       />
       {note !== undefined && <figcaption className="dim">{note}</figcaption>}

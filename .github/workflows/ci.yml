@@ -402,8 +402,9 @@ jobs:
       - name: The image serves the dashboard beside the API
         # The platform starts without a dashboard when DASHBOARD_DIR holds no
         # build (D-091), so a broken COPY in the Dockerfile would still pass the
-        # health check above. The asset is fetched too: an index.html whose
-        # hashed script 404s is a blank page that answered 200. And it must
+        # health check above. Every script the page leads to is fetched too: one
+        # that 404s is a blank view on a page that answered 200, and each view
+        # is a script of its own (D-407). And it must
         # read results as well as stations, which is Stage 24's clause "the
         # public dashboard shows stations and results" (D-254); both routes
         # it reads them from must answer.
@@ -411,10 +412,22 @@ jobs:
           set -euo pipefail
           curl -fsS http://localhost:8000/ > /tmp/index.html
           grep -q '<div id="root"></div>' /tmp/index.html
-          script=$(grep -o '/assets/index-[A-Za-z0-9_-]*\.js' /tmp/index.html)
-          curl -fsS "http://localhost:8000${script}" > /tmp/dashboard.js
-          grep -q '/api/v1/observations' /tmp/dashboard.js
-          grep -q '/api/v1/reliability' /tmp/dashboard.js
+          python3 - <<'PY'
+          import sys
+
+          sys.path.insert(0, "deploy/tools")
+          from front_warm import every_asset, http_fetch
+
+          page = open("/tmp/index.html", "rb").read()
+          got = every_asset(http_fetch("http://localhost:8000", 10, 0), page)
+          refused = [one for one in got if one.status != 200]
+          code = b"".join(one.body for one in got)
+          routes = (b"/api/v1/observations", b"/api/v1/reliability")
+          absent = [route for route in routes if route not in code]
+          print(f"{len(got)} assets served")
+          if refused or absent:
+              sys.exit(f"refused: {[one.status for one in refused]}, absent: {absent}")
+          PY
           curl -fsS -o /dev/null "http://localhost:8000/api/v1/observations?limit=1"
 
       - name: Every service with a healthcheck reports healthy

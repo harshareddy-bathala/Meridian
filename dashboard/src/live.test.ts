@@ -64,12 +64,12 @@ describe("today's passes", () => {
 describe("the events feed", () => {
   it("puts each kind into words", () => {
     const words = ["station_joined", "pass_decoded", "loss_diagnosed", "warning_raised", "warning_cleared"].map(
-      (kind) => describeEvent(decodeEvent(eventBody(kind), "e")),
+      (kind) => describeEvent(decodeEvent(eventBody(kind), "e"), (id) => (id === "norad:57166" ? "Meteor-M2-3" : id)),
     );
     expect(words).toEqual([
       "joined the network",
-      "decoded a pass of norad:57166",
-      "lost a pass of norad:57166: something blocks that part of the sky",
+      "decoded a pass of Meteor-M2-3",
+      "lost a pass of Meteor-M2-3: something blocks that part of the sky",
       "receive chain fell short of its baseline",
       "receive chain recovered",
     ]);

@@ -8172,6 +8172,18 @@ A report delivered but not acknowledged makes the station name a closed assignme
 
 ---
 
+## D-407 — The dashboard's navigation is grouped, each view is its own download, and satellites go by name
+
+**2026-12-31 · proposed** · *`dashboard/src/{App,Nav,WaysIn,Live,LiveNow,Fleet,Stations,SatelliteName,ViewBoundary}.tsx`, `satelliteNames.ts`, `navigation.css`; `deploy/front/snapshot-routes.txt`; `deploy/tools/front_warm.py`; `site/style.css`. Part 1 of the dashboard and site redesign. Extends D-283 and D-365.*
+
+- **The twelve views are in three groups:** the network, the Earth, and resources. On a small screen they fold into one menu. The live page puts the pass under way and the next one beside the map, and stops counting down when it is showing a copy.
+- **A satellite is called by its name.** Every view printed the catalogue number, `norad:57166`. The names are read once from `/api/v1/satellites` for the whole dashboard. The number stays as the name's title, and stands in until the names load.
+- **The fleet line says *all simulated* when every station is,** and gives the number when some are.
+- **Each view is its own download.** The first script falls from 551 kB to 227 kB, before the map engine of D-408 joins it. A view that cannot be fetched says so and offers to load the page again, which is what a tab left open across a release needs.
+- **The front's warmer follows the scripts.** It asked only for the assets the page names, and the page no longer names a view's script. Without this, a view nobody had opened before an outage would have been blank in it, against D-283. `front_warm.py` now reads each script for the ones it loads, and was seen to reach every script, style and font of a real build.
+
+---
+
 ## D-408 — The dashboard's maps move to MapLibre GL, drawing an Earth this origin serves
 
 **2026-12-16 · proposed** · *`dashboard/src/map/{MeridianMap.tsx,mapEngine.ts,mapStyle.ts,basemap.ts,stationFeatures.ts,geometry.ts,webgl.ts}`; `dashboard/public/assets/{earth,earth-night}/`; `deploy/tools/{make_earth_tiles,fetch_basemap}.py`; `platform/src/meridian/api/{security_headers,basemap,app}.py`; `deploy/{docker-compose.yml,.env.example,front/nginx.conf}`; `tests/msp_conformance/test_{security_headers,basemap_serving}.py`; `tests/unit/test_{earth_tiles,fetch_basemap}.py`; `docs/OPERATIONS.md` § The map's basemap; `ATTRIBUTION.md`. Part 2 of the dashboard and site redesign on the board. Refines D-092 and D-208; applies D-082 and the independence test.*
@@ -8629,6 +8641,7 @@ All four questions carried from `MSP-SPEC.md` §9 are now resolved.
 | D-401 simulated rotator bench | `firmware/`, `ATTRIBUTION.md`, `client/src/meridian_client/reception/bench_rotator.py`, `tests/unit/test_{bench_rotator,reception_surface}.py` |
 | D-402 fixed station bench proposals | `hardware/`, `ATTRIBUTION.md` |
 | D-406 a received picture published as its own class, one scene per area, with its reception | `ingest/src/meridian_ingest/imagery/{model_checks,model_manifest,model_reception,sources,caption_received,received,publish}.py`; `platform/src/meridian/api/public/models/imagery.py`; `tests/unit/{test_imagery_endpoint_models,test_imagery_received}.py`; `dashboard/src/{imageryReception.ts,SceneReception.tsx,Imagery.tsx}` |
+| D-407 grouped navigation, a download for each view, satellites by name | `dashboard/src/{App,Nav,WaysIn,Live,LiveNow,Fleet,Stations,SatelliteName,ViewBoundary}.tsx`; `dashboard/src/{satelliteNames.ts,navigation.css}`; `deploy/front/snapshot-routes.txt`; `deploy/tools/front_warm.py`; `site/style.css`; `dashboard/src/{navigation,satelliteNames}.test.tsx`; `tests/unit/test_front_warm.py` |
 | D-408 the dashboard's maps on MapLibre GL, over an Earth this origin serves, with a pinned basemap | `dashboard/src/map/`; `dashboard/{public/assets/{earth,earth-night}/,vite.config.ts}`; `deploy/tools/{make_earth_tiles,fetch_basemap}.py`; `platform/src/meridian/api/{security_headers,basemap,app}.py`; `deploy/{docker-compose.yml,.env.example,front/nginx.conf}`; `tests/msp_conformance/test_{security_headers,basemap_serving}.py`; `tests/unit/test_{earth_tiles,fetch_basemap}.py`; `docs/OPERATIONS.md`; `ATTRIBUTION.md` |
 | D-414 the 72-hour run again: misses read as classification does, an honest dead receiver, the catalogue's age, a resumed clock, a host that does not upgrade | `platform/src/meridian/reliability/{faults,fault_model,fault_offline,fault_record,fault_check}.py`; `platform/src/meridian/store/fault_evidence.py`; `simulator/src/meridian_sim/executor.py`; `client/src/meridian_client/{capture_sequence,observation_queue,station_loop}.py`; `deploy/tools/{long_run,long_run_state,long_run_preflight}.py`; `deploy/cloud/aws/long-run-copy.sh`; `tests/unit/{test_reliability_faults,test_simulator_executor,test_station_loop,test_long_run,test_long_run_watch}.py`; `tests/integration/test_fault_gate.py` |
 

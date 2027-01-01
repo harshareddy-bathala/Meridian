@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import "./tokens.css";
 import "./app.css";
+import "./navigation.css";
 
 const root = document.getElementById("root");
 if (root === null) {

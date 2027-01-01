@@ -14,6 +14,7 @@ import {
   type PassResult,
 } from "./results";
 import type { Route } from "./route";
+import { SatelliteName } from "./SatelliteName";
 import { SimBadge } from "./SimBadge";
 import { SnapshotNote } from "./SnapshotNote";
 import { snapshotClass } from "./snapshot";
@@ -83,7 +84,7 @@ export function ResultRow({ result, go }: { result: PassResult; go: Go }) {
         </button>{" "}
         {result.simulated && <SimBadge />}
       </td>
-      <td className="mono">{result.satelliteId}</td>
+      <td><SatelliteName id={result.satelliteId} /></td>
       <td>
         <strong>{classWords(result.classification)}</strong>
         <span className="dim">, {effectWords(result.effect)}</span>
