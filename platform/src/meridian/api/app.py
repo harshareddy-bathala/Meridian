@@ -18,6 +18,7 @@ from psycopg import Connection
 from psycopg_pool import ConnectionPool
 
 from meridian import __version__
+from meridian.api.basemap import basemap_directory, mount_basemap
 from meridian.api.dashboard import dashboard_directory, mount_dashboard
 from meridian.api.domain_collector import DomainCollector
 from meridian.api.errors import install_error_handlers, no_such_endpoint_response
@@ -188,6 +189,7 @@ def create_app() -> FastAPI:
     # Last, so reading the routes top to bottom gives the API before the page
     # that consumes it. Order does not protect the API here — D-091 does, by
     # adding no catch-all for anything to shadow.
+    mount_basemap(app, basemap_directory())
     mount_dashboard(app, dashboard_directory())
 
     return app

@@ -50,7 +50,12 @@ def detected(fault: InjectedFault, silence: Silence) -> Check:
 
 
 def no_new_work(silence: Silence, evidence: StationEvidence) -> Check:
-    """Nothing decided for the station while it read offline (D-166)."""
+    """Nothing decided for the station while it read offline (D-166).
+
+    A round that began while it was offline and wrote after it was heard again
+    may have read it as back, and was right to give it work. ``replanned``
+    leaves the same round out for the same reason (D-192, D-414).
+    """
     span = offline_span(silence)
     if span is None:
         return Check("no_new_work", None, "the station was never offline")
@@ -58,7 +63,10 @@ def no_new_work(silence: Silence, evidence: StationEvidence) -> Check:
     given = [
         one.assignment_id
         for one in evidence.work
-        if start <= one.decided_at and (end is None or one.decided_at < end)
+        if start <= one.decided_at
+        and (
+            end is None or evidence.round_ends.get(one.decided_at, one.decided_at) < end
+        )
     ]
     return Check(
         "no_new_work",

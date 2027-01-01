@@ -6,6 +6,7 @@ import { chainName, describeChain, openWarning, type StationReceiveChains } from
 import { describeCapture, type StationCapture } from "./reliability";
 import type { StationUptime } from "./uptime";
 import { UptimeStrip } from "./UptimeStrip";
+import { SatelliteName } from "./SatelliteName";
 import { describeValue, type Assignment, type LatestHeartbeat } from "./schedule";
 import { SimBadge } from "./SimBadge";
 import { SnapshotNote } from "./SnapshotNote";
@@ -32,7 +33,7 @@ function ListeningState({ heartbeat }: { heartbeat: LatestHeartbeat | null | und
     </p>
   ) : (
     <p>
-      Listening to <strong>{listening.satelliteId}</strong> on{" "}
+      Listening to <strong><SatelliteName id={listening.satelliteId} /></strong> on{" "}
       {formatFrequency(listening.centreFreqHz)} ({listening.mode}) for{" "}
       <span className="mono">{listening.assignmentId}</span>, reported {age}.
     </p>
@@ -43,7 +44,7 @@ function AssignmentRow({ assignment, showStation }: { assignment: Assignment; sh
   const { explanation } = assignment;
   return (
     <tr>
-      <td className="mono">{assignment.satelliteId}</td>
+      <td><SatelliteName id={assignment.satelliteId} /></td>
       {showStation && <td className="mono">{assignment.stationId}</td>}
       <td>{formatWindow(assignment.startAt, assignment.endAt)}</td>
       <td>
@@ -115,7 +116,7 @@ function Receptions({ receptions }: { receptions: Reception[] }) {
         <tbody>
           {receptions.map((reception) => (
             <tr key={reception.observationId}>
-              <td className="mono">{reception.satelliteId}</td>
+              <td><SatelliteName id={reception.satelliteId} /></td>
               <td>{formatWindow(reception.startedAt, reception.endedAt)}</td>
               <td>
                 <span className={`badge badge-outcome badge-${reception.outcome}`}>{outcomeLabel(reception.outcome)}</span>

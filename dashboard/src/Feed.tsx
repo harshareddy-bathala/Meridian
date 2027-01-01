@@ -3,6 +3,7 @@
 import { describeEvent, type NetworkEvent } from "./events";
 import { formatMinute } from "./format";
 import type { Route } from "./route";
+import { useSatelliteName } from "./SatelliteName";
 import { SimBadge } from "./SimBadge";
 
 interface FeedProps {
@@ -12,6 +13,7 @@ interface FeedProps {
 }
 
 export function Feed({ events, names, go }: FeedProps) {
+  const nameOf = useSatelliteName();
   if (events.length === 0) {
     return <p className="dim">Nothing was recorded in the last week.</p>;
   }
@@ -31,7 +33,7 @@ export function Feed({ events, names, go }: FeedProps) {
           >
             {names.get(one.stationId) ?? one.stationId}
           </button>{" "}
-          {describeEvent(one)} {one.simulated && <SimBadge />}
+          {describeEvent(one, nameOf)} {one.simulated && <SimBadge />}
         </li>
       ))}
     </ol>

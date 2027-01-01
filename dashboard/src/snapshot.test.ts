@@ -127,6 +127,6 @@ describe("the platform's health with the platform down", () => {
 
   it("is said plainly, since the front never keeps /healthz", async () => {
     vi.stubGlobal("fetch", () => Promise.resolve(answer(null, null, "<html>504</html>", 504)));
-    await expect(fetchPlatformHealth(signal)).rejects.toThrow("the platform did not answer (HTTP 504)");
+    await expect(fetchPlatformHealth(fetch, signal)).rejects.toThrow("the platform did not answer (HTTP 504)");
   });
 });

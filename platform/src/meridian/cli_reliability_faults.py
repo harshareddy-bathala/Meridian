@@ -28,7 +28,11 @@ from meridian.datasets.long_run_record import (
 from meridian.datasets.manifest import content_sha256
 from meridian.datasets.publish import DamagedSnapshotError
 from meridian.reliability.config import ReliabilityConfig
-from meridian.reliability.fault_check import gather_evidence, prometheus_alert_history
+from meridian.reliability.fault_check import (
+    gather_evidence,
+    prometheus_alert_history,
+    prometheus_schedule_history,
+)
 from meridian.reliability.faults import (
     FaultLedgerError,
     FaultVerdict,
@@ -64,8 +68,13 @@ def judge_faults(
         return refuse("faults", read)
     ledger, faults, record = read
     alerts = prometheus_alert_history(args.prometheus) if args.prometheus else None
+    schedules = (
+        prometheus_schedule_history(args.prometheus) if args.prometheus else None
+    )
     try:
-        gathered = gather_evidence(conn, faults, now=now, alerts=alerts)
+        gathered = gather_evidence(
+            conn, faults, now=now, alerts=alerts, schedules=schedules
+        )
     except (OSError, ValueError) as exc:
         # A Prometheus that is restarting or slow is a refusal to judge the
         # alerts, said as one, not a traceback with nothing printed.

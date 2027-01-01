@@ -35,6 +35,7 @@ __all__ = [
     "find_first_heartbeat_after",
     "find_first_round_after",
     "find_heartbeat_times",
+    "find_listened",
     "find_pass_classes",
     "find_reported",
     "find_reported_misses_between",
@@ -218,13 +219,35 @@ def find_pass_classes(
 
 
 def find_reported(conn: Connection, assignment_ids: Sequence[str]) -> frozenset[str]:
-    """Which of the named assignments have a stored report."""
+    """Which of the named assignments have a report that contradicts a miss.
+
+    Any outcome but ``no_signal``: a station that says it listened and heard
+    nothing has reported a confirmed miss, not contradicted one (D-414).
+    """
     if not assignment_ids:
         return frozenset()
     with conn.cursor(row_factory=class_row(_Id)) as cur:
         cur.execute(
             "select distinct assignment_id from observations"
-            " where assignment_id = any(%s::text[])",
+            " where assignment_id = any(%s::text[]) and outcome <> 'no_signal'",
+            (list(assignment_ids),),
+        )
+        return frozenset(one.assignment_id for one in cur.fetchall())
+
+
+def find_listened(conn: Connection, assignment_ids: Sequence[str]) -> frozenset[str]:
+    """Which of the named assignments the station reported having listened to.
+
+    ``decoded``, ``signal_no_decode`` or ``no_signal``: each is the station's
+    word that it received the pass, whatever it heard (D-414).
+    """
+    if not assignment_ids:
+        return frozenset()
+    with conn.cursor(row_factory=class_row(_Id)) as cur:
+        cur.execute(
+            "select distinct assignment_id from observations"
+            " where assignment_id = any(%s::text[])"
+            " and outcome in ('decoded', 'signal_no_decode', 'no_signal')",
             (list(assignment_ids),),
         )
         return frozenset(one.assignment_id for one in cur.fetchall())
@@ -255,10 +278,13 @@ def find_first_round_after(conn: Connection, at: datetime) -> datetime | None:
 def find_reported_misses_between(
     conn: Connection, *, start: datetime, end: datetime
 ) -> tuple[str, ...]:
-    """Passes classified ``confirmed_miss`` although a report of them is stored.
+    """Passes classified ``confirmed_miss`` although a report contradicts it.
 
-    Only those whose window met ``[start, end)``. A miss with a report is a
-    miss the classification made wrongly, whatever else happened.
+    Only those whose window met ``[start, end)``. A miss with a report that
+    says anything but ``no_signal`` is a miss the classification made wrongly,
+    whatever else happened. A ``no_signal`` report is the station's own word
+    that it listened and heard nothing, which is what a confirmed miss is
+    (D-414).
     """
     with conn.cursor(row_factory=class_row(_PassClass)) as cur:
         cur.execute(
@@ -269,6 +295,7 @@ def find_reported_misses_between(
               and exists (
                 select 1 from observations o
                 where o.assignment_id = any(c.assignment_ids)
+                  and o.outcome <> 'no_signal'
               )
             order by c.assignment_id
             """,

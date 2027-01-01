@@ -2,10 +2,12 @@
 
 The dashboard is served from the platform's own origin and talks to nothing else
 (D-081, D-091), so its policy can say so: scripts, styles, fonts and requests from
-``'self'`` only, images from ``'self'``, ``data:`` and the one tile server the map
-uses, and nothing framed, embedded or submitted anywhere. No ``'unsafe-inline'``:
-Vite's build has no inline script or style, and what React and Leaflet style they
-set through the DOM, which a policy does not govern.
+``'self'`` only, images from ``'self'``, ``data:``, ``blob:`` and the one tile
+server the Leaflet maps still use, workers from ``'self'``, and nothing framed,
+embedded or submitted anywhere. No ``'unsafe-inline'``: Vite's build has no inline
+script or style, and what React, Leaflet and MapLibre style they set through the
+DOM, which a policy does not govern. No ``'unsafe-eval'``: MapLibre's worker is a
+file of this origin, and evaluates nothing (D-408).
 
 The same headers go on every response, the API's JSON included. A JSON response
 has nothing to execute, and one policy for the whole origin means no path can be
@@ -19,7 +21,7 @@ A station is not a browser and needs none.
 Pure ASGI, like the other middleware here: it adds headers to the response start
 message and touches nothing else.
 
-Reference: docs/DECISIONS.md D-036, D-081, D-091, D-092, D-208.
+Reference: docs/DECISIONS.md D-036, D-081, D-091, D-092, D-208, D-408.
 """
 
 from __future__ import annotations
@@ -29,11 +31,13 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 __all__ = ["CONTENT_SECURITY_POLICY", "SECURITY_HEADERS", "SecurityHeadersMiddleware"]
 
 MAP_TILE_ORIGIN = "https://tile.openstreetmap.org"
-"""The only other origin the page loads from: the map's optional tiles (D-092).
+"""The only other origin the page loads from: the Leaflet map's tiles (D-092).
 
 ``dashboard/src/StationMap.tsx`` names the same host, and a test holds the two
 equal. A build with another ``VITE_MAP_TILE_URL`` must change this too, or the
 tiles are refused and the map shows its own graticule, which it is built to do.
+It leaves with Leaflet: the MapLibre map draws only what this origin serves
+(D-408).
 """
 
 CONTENT_SECURITY_POLICY = "; ".join(
@@ -41,8 +45,9 @@ CONTENT_SECURITY_POLICY = "; ".join(
         "default-src 'none'",
         "script-src 'self'",
         "style-src 'self'",
-        f"img-src 'self' data: {MAP_TILE_ORIGIN}",
+        f"img-src 'self' data: blob: {MAP_TILE_ORIGIN}",
         "font-src 'self'",
+        "worker-src 'self'",
         "connect-src 'self'",
         "manifest-src 'self'",
         "object-src 'none'",
@@ -53,8 +58,12 @@ CONTENT_SECURITY_POLICY = "; ".join(
 )
 """What the page may load, and from where.
 
-``data:`` images are Leaflet's own control icons, inlined in its stylesheet, and
-the page's empty favicon. ``object-src`` is covered by ``default-src`` and named
+``data:`` images are Leaflet's and MapLibre's control icons, inlined in their
+stylesheets, and the page's empty favicon. ``blob:`` images are tiles MapLibre
+decodes in its worker and hands back to the page: a ``blob:`` URL names memory in
+this document, never another origin. ``worker-src`` would fall back to
+``script-src`` and allow the same; it is named so the worker's origin is written
+down where an audit looks for it. ``object-src`` is covered by ``default-src`` and named
 anyway, because audits look for it by name.
 """
 

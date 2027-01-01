@@ -9,7 +9,7 @@ The front keeps the last good answer to a request it has forwarded (D-282). A
 view nobody opened before an outage has no copy, and a visitor arriving during
 the outage would find that station's page empty. This makes the requests the
 dashboard would make, for every station the directory lists, through the front:
-the page, the assets the page names, each route in
+the page, the assets the page and its scripts name, each route in
 ``deploy/front/snapshot-routes.txt`` (D-283), every file of every evidence
 package ``/api/v1/datasets`` lists, which the data page links to (D-369), and
 the detail of every scene ``/api/v1/imagery`` lists, which the viewer opens
@@ -83,6 +83,10 @@ PACE_S = 0.25
 
 ASSET = re.compile(r"""(?:src|href)=["'](/assets/[^"']+)["']""")
 CSS_ASSET = re.compile(r"""url\(\s*["']?(/assets/[^"')\s]+)["']?\s*\)""")
+SCRIPT_ASSET = re.compile(r"""["'`](?:/?assets/|\./)([\w.-]+\.(?:js|css))["'`]""")
+"""Each view is a script of its own, named only by the script that loads it: as
+``./Live-a1b2.js`` in an import, and as ``assets/Live-a1b2.js`` in the list the
+build preloads. A view whose script had no copy would be blank in an outage."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -184,6 +188,33 @@ def assets_of(html: bytes) -> list[str]:
     return list(dict.fromkeys(found))
 
 
+def assets_of_script(script: bytes) -> list[str]:
+    """The scripts and stylesheets a built script loads, in order, once each."""
+    found = SCRIPT_ASSET.findall(script.decode("utf-8", "replace"))
+    return list(dict.fromkeys(f"/assets/{name}" for name in found))
+
+
+def every_asset(fetch: Fetch, page: bytes) -> list[Answer]:
+    """Every asset the page leads to, each asked for once."""
+    waiting = assets_of(page)
+    seen = set(waiting)
+    answers: list[Answer] = []
+    while waiting:
+        asset = waiting.pop(0)
+        answer = fetch(asset)
+        answers.append(answer)
+        if answer.status != 200:
+            continue
+        named: list[str] = []
+        if asset.endswith(".css"):
+            named = assets_of(answer.body)
+        elif asset.endswith(".js"):
+            named = assets_of_script(answer.body)
+        waiting.extend(one for one in named if one not in seen)
+        seen.update(named)
+    return answers
+
+
 def dataset_files(body: bytes) -> list[str]:
     """Every file of every package the datasets answer lists, as the page links it."""
     try:
@@ -270,12 +301,7 @@ def warm(fetch: Fetch, routes: Iterable[str]) -> Round:
     page = fetch("/")
     result.answers.append(page)
     if page.status == 200:
-        for asset in assets_of(page.body):
-            answer = fetch(asset)
-            result.answers.append(answer)
-            if asset.endswith(".css") and answer.status == 200:
-                for nested in assets_of(answer.body):
-                    result.answers.append(fetch(nested))
+        result.answers.extend(every_asset(fetch, page.body))
 
     ids, pages = station_ids(fetch)
     result.answers.extend(pages)

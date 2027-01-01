@@ -1,110 +1,43 @@
-import { useEffect, useState, type ReactElement } from "react";
+import { lazy, Suspense, useEffect, useRef, type ReactElement } from "react";
 
-import { fetchPlatformHealth, type PlatformHealth } from "./health";
-import { Kiosk } from "./Kiosk";
-import { AreasView } from "./Areas";
-import { ChangesView } from "./Changes";
-import { ImageryView } from "./Imagery";
+import { usePolled } from "./usePolled";
+import { fetchPlatformHealth } from "./health";
 import { Nav } from "./Nav";
-import { DataView } from "./Data";
-import { OwnerView } from "./Owner";
-import { PlanView } from "./Plan";
-import { ReportsView } from "./Reports";
-import { ResultsView } from "./Results";
-import { Live } from "./Live";
 import type { Route } from "./route";
-import { ScheduleView } from "./ScheduleTimeline";
-import { StationDetail } from "./StationDetail";
-import { StationList } from "./StationList";
-import { snapshotClass } from "./snapshot";
-import { SnapshotNote } from "./SnapshotNote";
-import { StationMap } from "./StationMap";
+import { SatelliteNamesProvider } from "./SatelliteName";
 import { useRoute } from "./useRoute";
-import { useStations } from "./useStations";
+import { ViewBoundary } from "./ViewBoundary";
 import { WaysIn } from "./WaysIn";
 
-type Load =
-  | { kind: "loading" }
-  | { kind: "loaded"; health: PlatformHealth }
-  | { kind: "failed"; reason: string };
+// Each view is its own download, so a reader of one page does not fetch the
+// maps and tables of the other eleven.
+const Live = lazy(async () => ({ default: (await import("./Live")).Live }));
+const Stations = lazy(async () => ({ default: (await import("./Stations")).Stations }));
+const ScheduleView = lazy(async () => ({ default: (await import("./ScheduleTimeline")).ScheduleView }));
+const ResultsView = lazy(async () => ({ default: (await import("./Results")).ResultsView }));
+const AreasView = lazy(async () => ({ default: (await import("./Areas")).AreasView }));
+const ImageryView = lazy(async () => ({ default: (await import("./Imagery")).ImageryView }));
+const ChangesView = lazy(async () => ({ default: (await import("./Changes")).ChangesView }));
+const ReportsView = lazy(async () => ({ default: (await import("./Reports")).ReportsView }));
+const DataView = lazy(async () => ({ default: (await import("./Data")).DataView }));
+const PlanView = lazy(async () => ({ default: (await import("./Plan")).PlanView }));
+const OwnerView = lazy(async () => ({ default: (await import("./Owner")).OwnerView }));
+const Kiosk = lazy(async () => ({ default: (await import("./Kiosk")).Kiosk }));
 
-function usePlatformHealth(): Load {
-  const [load, setLoad] = useState<Load>({ kind: "loading" });
-  useEffect(() => {
-    const controller = new AbortController();
-    fetchPlatformHealth(controller.signal)
-      .then((health) => {
-        setLoad({ kind: "loaded", health });
-      })
-      .catch((error: unknown) => {
-        if (!controller.signal.aborted) {
-          setLoad({ kind: "failed", reason: error instanceof Error ? error.message : String(error) });
-        }
-      });
-    return () => {
-      controller.abort();
-    };
-  }, []);
-  return load;
-}
-
-function PlatformStatus({ load }: { load: Load }) {
-  switch (load.kind) {
-    case "loading":
-      return <p className="dim">Contacting the platform…</p>;
-    case "failed":
-      return <p role="alert">The platform could not be reached: {load.reason}</p>;
-    case "loaded":
-      return (
-        <p className="dim">
-          Platform {load.health.status} · version {load.health.version} · database{" "}
-          {load.health.database}
-        </p>
-      );
+function PlatformStatus() {
+  const { value, error, snapshot } = usePolled("health", fetchPlatformHealth);
+  if (error !== null || snapshot !== null) {
+    return <p role="alert">Platform status unknown · {error ?? "Snapshot only"}</p>;
   }
-}
-
-function Stations({ selectedId, go }: { selectedId: string | null; go: (route: Route) => void }) {
-  const { stations, fetchedAt, snapshot, error } = useStations();
-  const select = (stationId: string | null) => {
-    go({ view: "stations", stationId });
-  };
-  const selected = stations?.find((station) => station.stationId === selectedId) ?? null;
+  if (!value) return <p className="dim">Contacting the platform…</p>;
   return (
-    <>
-      <section aria-labelledby="stations-heading" className={snapshotClass("", snapshot)}>
-        <h2 id="stations-heading">Stations</h2>
-        <SnapshotNote snapshot={snapshot} what="The station list and map show">
-          {" "}
-          Liveness and heartbeat ages are as of then.
-        </SnapshotNote>
-        {error !== null && (
-          <p role="alert">
-            The station directory could not be refreshed: {error}
-            {fetchedAt !== null && ` Showing the list as of ${fetchedAt.toLocaleTimeString()}.`}
-          </p>
-        )}
-        {stations === null || fetchedAt === null ? (
-          error === null && <p className="dim">Loading the station directory…</p>
-        ) : (
-          <>
-            <StationMap stations={stations} onSelect={select} />
-            <StationList
-              stations={stations}
-              now={fetchedAt}
-              selectedId={selectedId}
-              onSelect={select}
-            />
-          </>
-        )}
-      </section>
-      <StationDetail
-        station={selected}
-        onClear={() => {
-          select(null);
-        }}
-      />
-    </>
+    <p className="status">
+      <span className={value.status === "ok" ? "liveness liveness-online" : "badge-warning"}>
+        Platform {value.status}
+      </span>
+      <span>Database {value.database}</span>
+      <span>v{value.version}</span>
+    </p>
   );
 }
 
@@ -126,21 +59,65 @@ const VIEWS: Record<Route["view"], (route: Route, go: Go) => ReactElement> = {
 };
 
 function View({ route, go }: { route: Route; go: Go }) {
-  return VIEWS[route.view](route, go);
+  return (
+    <ViewBoundary key={route.view}>
+      <Suspense fallback={<p className="dim">Loading this page…</p>}>{VIEWS[route.view](route, go)}</Suspense>
+    </ViewBoundary>
+  );
+}
+
+function Shell() {
+  const [route, go] = useRoute();
+  const content = useRef<HTMLElement>(null);
+  const previous = useRef(route.view);
+  useEffect(() => {
+    if (previous.current !== route.view) {
+      previous.current = route.view;
+      content.current?.focus({ preventScroll: true });
+      window.scrollTo(0, 0);
+    }
+  }, [route.view]);
+
+  if (route.view === "kiosk") {
+    return (
+      <main className="kiosk-main" tabIndex={-1} ref={content}>
+        <a href="#/live">Exit kiosk</a>
+        <h1 className="visually-hidden">Meridian</h1>
+        <View route={route} go={go} />
+      </main>
+    );
+  }
+  return (
+    <div className="dashboard">
+      <a className="skip" href="#content" onClick={(event) => {
+        // The hash belongs to the router. Keep deep links intact when skipping.
+        event.preventDefault();
+        content.current?.focus();
+        content.current?.scrollIntoView();
+      }}>Skip to content</a>
+      <header className="masthead">
+        <h1>
+          <svg aria-hidden="true" viewBox="0 0 48 48" width="32" height="32" fill="none" stroke="currentColor" strokeWidth="3">
+            <circle cx="24" cy="24" r="21" />
+            <path d="M24 3a10 21 0 0 0 0 42" />
+          </svg>
+          Meridian
+        </h1>
+        <PlatformStatus />
+      </header>
+      <Nav route={route} />
+      <main id="content" ref={content} tabIndex={-1}>
+        <View route={route} go={go} />
+        <WaysIn />
+      </main>
+    </div>
+  );
 }
 
 export function App() {
-  const load = usePlatformHealth();
-  const [route, go] = useRoute();
   return (
-    <main className={route.view === "kiosk" ? "kiosk-main" : undefined}>
-      <header>
-        <h1>Meridian</h1>
-        <PlatformStatus load={load} />
-        <Nav route={route} />
-        {route.view !== "kiosk" && <WaysIn />}
-      </header>
-      <View route={route} go={go} />
-    </main>
+    <SatelliteNamesProvider>
+      <Shell />
+    </SatelliteNamesProvider>
   );
 }
