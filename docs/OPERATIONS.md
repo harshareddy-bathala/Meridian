@@ -1417,6 +1417,8 @@ curl -s localhost:8000/api/v1/schedule-runs/latest | python -m json.tool
 
 **The dashboard's views read them** (D-334), each at its own address: `/#/live` (D-364; `/#/network` opens it too), `/#/stations/<id>`, `/#/schedule/<id>`, `/#/results` (D-365; `/#/losses` opens it), `/#/areas[/<id>]` and `/#/changes` (D-366), `/#/reports` (D-367; `/#/insights` opens it), and `/#/kiosk`, which shows live, schedule, results and reports in turn every 20 seconds for a screen nobody touches and holds still for a minute after a touch. Every request the views make is warmed through the front (`deploy/front/snapshot-routes.txt`), so each is served marked *not live* when the api is down.
 
+**The globe on Live and the kiosk** (D-409) draws predictions: amber for where a satellite goes next and where it is above the horizon, green for a pass predicted to be under way. *Track expired* means the page has not had a new track for ninety minutes: check the api and the orbits' age first. Land, borders and names need the basemap (§ The map's basemap); without one the globe draws NASA's imagery alone. **Put a kiosk on a machine with a graphics card.** Without one its turning globe is drawn about once a second; setting the system to reduce motion stops the turning.
+
 **A loss's findings are a reviewed subset.** The full record of what each cause's test read is the operator's, through `meridian diagnosis explain`; the public list withholds the obstruction sectors, the raw noise levels and every internal id (`THREAT-MODEL.md` §7).
 
 ## The demonstration
@@ -1429,7 +1431,7 @@ docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.demo.yml --
 
 **Give a second checkout its own project name** with `-p`, such as `-p meridian-demo`, on every command. Without it, compose takes the default project, `meridian`, and attaches to whatever database volume that project already holds.
 
-Open `http://localhost:8080/#/kiosk` on the screen it is shown on. The kiosk cycles the network, a station's schedule, the losses and the insights every 20 seconds, and holds for a minute after a touch.
+Open `http://localhost:8080/#/kiosk` on the screen it is shown on. The kiosk cycles live, a station's schedule, the results and the reports every 20 seconds, its globe turning slowly, and holds both for a minute after a touch.
 
 **What a cold start shows, and when.**
 - **At once:** the fleet, its schedule and each decision's explanation.
