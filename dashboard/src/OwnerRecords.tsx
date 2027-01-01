@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { formatMinute } from "./format";
 import { ownerRequest, type OwnerFetch } from "./owner";
 import { decodeLosses, decodeReports, RECEPTIONS_CSV, type OwnerLoss, type OwnerReport } from "./ownerRecords";
+import { SatelliteName } from "./SatelliteName";
 
 // The owner's records: the reports written for the station, its losses with
 // every cause tested, and a download of every reception. Read once when the
@@ -47,7 +48,7 @@ function Losses({ losses }: { losses: OwnerLoss[] }) {
     <ul>
       {losses.map((one) => (
         <li key={one.diagnosisId}>
-          {formatMinute(one.windowStart)}, {one.satelliteId}: <strong>{one.cause.replaceAll("_", " ")}</strong>{" "}
+          {formatMinute(one.windowStart)}, <SatelliteName id={one.satelliteId} />: <strong>{one.cause.replaceAll("_", " ")}</strong>{" "}
           <span className="dim">
             {one.classification.replaceAll("_", " ")}; tested{" "}
             {one.tested.map((test) => `${test.cause.replaceAll("_", " ")}${test.fired ? " (fired)" : ""}`).join(", ")}

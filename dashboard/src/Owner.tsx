@@ -17,6 +17,7 @@ import {
 import { OwnerRecords } from "./OwnerRecords";
 import { SimBadge } from "./SimBadge";
 import { TableScroll } from "./TableScroll";
+import { SatelliteName } from "./SatelliteName";
 
 // A station owner's page (D-381–D-385). It is not in the kiosk, and nothing on
 // it is published: the platform answers it only for the station the session's
@@ -123,7 +124,7 @@ function Assignments({ assignments }: { assignments: OwnerAssignment[] }) {
               <td>
                 {formatSecond(one.startAt)} to {formatUtcClock(new Date(one.endAt))}
               </td>
-              <td>{one.satelliteId}</td>
+              <td><SatelliteName id={one.satelliteId} /></td>
               <td>{formatFrequency(one.centreFreqHz)}</td>
               <td>
                 {one.decision}

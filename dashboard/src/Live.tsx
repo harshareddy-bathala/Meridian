@@ -3,7 +3,8 @@ import { ConditionsFigure } from "./Conditions";
 import { fetchConditions } from "./conditions";
 import { fetchEvents } from "./events";
 import { Feed } from "./Feed";
-import { formatDay, formatFrequency, livenessLabel } from "./format";
+import { Fleet } from "./Fleet";
+import { formatDay, formatFrequency } from "./format";
 import { TodayFigures, Week } from "./LiveFigures";
 import { Clock, Orbits, Overhead } from "./LiveNow";
 import { fetchOpenWarnings, type NetworkWarning } from "./networkWarnings";
@@ -13,7 +14,6 @@ import { SimBadge } from "./SimBadge";
 import { SnapshotNote } from "./SnapshotNote";
 import { oldest, snapshotClass, type Snapshot } from "./snapshot";
 import { StationMap } from "./StationMap";
-import { LIVENESS, type Station } from "./stations";
 import { fetchTracks, type SatelliteTrack } from "./tracks";
 import { useNow } from "./useNow";
 import { usePolled } from "./usePolled";
@@ -35,25 +35,6 @@ const EMPTY_TRACKS: SatelliteTrack[] = [];
 const TRACKS_REFRESH_MS = 60_000;
 
 type Go = (route: Route) => void;
-
-function Fleet({ stations }: { stations: Station[] }) {
-  const counts = LIVENESS.map((state) => ({
-    state,
-    n: stations.filter((one) => one.liveness === state).length,
-  })).filter((one) => one.n > 0);
-  const simulated = stations.filter((one) => one.simulated).length;
-  return (
-    <p>
-      {stations.length} {stations.length === 1 ? "station" : "stations"}:{" "}
-      {counts.map((one) => `${String(one.n)} ${livenessLabel(one.state).toLowerCase()}`).join(", ")}.{" "}
-      {simulated > 0 && (
-        <>
-          {simulated} of them <SimBadge title="Virtual stations run by the simulator" />
-        </>
-      )}
-    </p>
-  );
-}
 
 export function Warnings({ warnings, go }: { warnings: NetworkWarning[]; go: Go }) {
   if (warnings.length === 0) {
@@ -100,28 +81,50 @@ function useLive() {
 
 type LiveReads = ReturnType<typeof useLive>;
 
+// Freeze positions when a refresh fails. A snapshot without a timestamp
+// cannot tell us where to draw a satellite.
+function mapSatellites(tracks: LiveReads["tracks"], now: Date) {
+  const time = tracks.snapshot ? tracks.snapshot.takenAt : tracks.error ? tracks.fetchedAt : now;
+  return {
+    tracks: time && tracks.value ? tracks.value.satellites : EMPTY_TRACKS,
+    nowMs: time?.getTime() ?? 0,
+  };
+}
+
+function PassTiming({ live, now }: { live: LiveReads; now: Date }) {
+  if (live.passes.error || live.snapshot) {
+    return <p className="dim">Current and next passes are unavailable until live updates resume.</p>;
+  }
+  if (live.passes.value === null) return <p className="dim">Loading the schedule…</p>;
+  return <Overhead passes={live.passes.value} now={now} names={live.names} />;
+}
+
 function NowSection({ live, now, go }: { live: LiveReads; now: Date; go: Go }) {
   const stations = live.directory.stations;
+  const satellites = mapSatellites(live.tracks, now);
   return (
     <>
-      <Clock now={now} />
-      {live.passes.value !== null && <Overhead passes={live.passes.value} now={now} names={live.names} />}
-      {stations !== null && (
-        <StationMap
-          stations={stations}
-          onSelect={(stationId) => {
-            go({ view: "stations", stationId });
-          }}
-          // Always given, empty until the tracks load, so the map fits the world
-          // from its first draw rather than the stations.
-          satellites={{ tracks: live.tracks.value?.satellites ?? EMPTY_TRACKS, nowMs: now.getTime() }}
-        />
-      )}
-      <div className="figures">
-        <div className="figure">
-          <h3>Stations</h3>
-          {stations === null ? <p className="dim">Loading the station directory…</p> : <Fleet stations={stations} />}
+      <div className="live-network">
+        <div className="pass-summary">
+          <PassTiming live={live} now={now} />
+          <div className="figure">
+            <h3><a href="#/stations">Stations</a></h3>
+            {stations === null ? <p className="dim">Loading the station directory…</p> : <Fleet stations={stations} />}
+          </div>
         </div>
+        {stations !== null && (
+          <StationMap
+            stations={stations}
+            onSelect={(stationId) => {
+              go({ view: "stations", stationId });
+            }}
+            // Always given, empty until the tracks load, so the map fits the world
+            // from its first draw rather than the stations.
+            satellites={satellites}
+          />
+        )}
+      </div>
+      <div className="figures">
         <div className="figure">
           <h3>Orbits</h3>
           {live.tracks.value !== null && <Orbits tracks={live.tracks.value} />}
@@ -158,7 +161,10 @@ export function Live({ go }: { go: Go }) {
   const now = useNow(1000);
   return (
     <section aria-labelledby="live-heading" className={snapshotClass("view", live.snapshot)}>
-      <h2 id="live-heading">Live</h2>
+      <div className="live-heading">
+        <h2 id="live-heading">Live</h2>
+        {live.snapshot === null && <Clock now={now} />}
+      </div>
       <SnapshotNote snapshot={live.snapshot} what="This view shows" />
       {live.errors.map((one) => (
         <p role="alert" key={one}>

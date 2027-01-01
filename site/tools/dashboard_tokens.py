@@ -35,6 +35,8 @@ TOKENS_CSS = ROOT / "dashboard" / "src" / "tokens.css"
 
 # The scale the two surfaces share, set once on the site's bare `:root`.
 SCALE = [
+    "--masthead-inset",
+    "--masthead-compact",
     *(f"--space-{n}" for n in range(1, 9)),
     "--step--1",
     "--step-0",

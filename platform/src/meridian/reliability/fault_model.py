@@ -178,6 +178,15 @@ class StationEvidence:
     round_ends: Mapping[datetime, datetime] = field(default_factory=dict)
     """When each round's reads were done, by when it began, where known."""
 
+    listened: frozenset[str] = frozenset()
+    """The touched assignments the station reported having listened to.
+
+    ``decoded``, ``signal_no_decode`` or ``no_signal``: its own word that it
+    received the pass. It outweighs a ledger that said the receiver never
+    began it, because a station restarted mid-window begins the pass afresh
+    (D-414). Empty in evidence sealed before it was gathered.
+    """
+
 
 @dataclass(frozen=True, slots=True)
 class PlatformEvidence:
@@ -187,13 +196,25 @@ class PlatformEvidence:
     """The first heartbeat from any station at or after the fault closed."""
 
     first_round_after: datetime | None
-    """The first scheduling round at or after the fault closed."""
+    """The first recorded scheduling round at or after the fault closed.
+
+    A round that decided nothing records no run (D-170), so this can be later
+    than the scheduler's return.
+    """
 
     reported_misses: tuple[str, ...]
     """Passes whose window met the fault classified ``confirmed_miss`` although a
     report of them is stored."""
 
     as_of: datetime
+
+    first_schedule_after: datetime | None = None
+    """When a scheduling task first completed after the fault closed, by the
+    jobs service's own metric, whether or not it decided anything."""
+
+    schedule_asked: bool = False
+    """Whether Prometheus was asked for it. ``False`` in evidence sealed before
+    it was gathered, where a quiet round cannot be told from none (D-414)."""
 
 
 @dataclass(frozen=True, slots=True)

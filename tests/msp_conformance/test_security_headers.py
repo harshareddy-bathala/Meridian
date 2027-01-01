@@ -11,7 +11,7 @@ another origin asking, by preflight and by a plain request, gets no
 
 Marked ``msp_conformance`` by the directory hook in ``tests/conftest.py``.
 
-Reference: docs/DECISIONS.md D-036, D-081, D-091, D-092, D-208.
+Reference: docs/DECISIONS.md D-036, D-081, D-091, D-092, D-208, D-408.
 """
 
 from __future__ import annotations
@@ -31,9 +31,9 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 POLICY = (
     "default-src 'none'; script-src 'self'; style-src 'self'; "
-    "img-src 'self' data: https://tile.openstreetmap.org; font-src 'self'; "
-    "connect-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; "
-    "form-action 'none'; frame-ancestors 'none'"
+    "img-src 'self' data: blob: https://tile.openstreetmap.org; font-src 'self'; "
+    "worker-src 'self'; connect-src 'self'; manifest-src 'self'; object-src 'none'; "
+    "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 )
 HEADERS = {
     "content-security-policy": POLICY,
@@ -109,6 +109,17 @@ def test_the_tile_origin_is_the_one_the_map_uses() -> None:
 
     assert tiles is not None
     assert tiles.group(1) in POLICY
+
+
+def test_the_map_s_worker_is_a_file_of_this_origin() -> None:
+    """D-408: MapLibre's worker is built beside the page, so ``worker-src 'self'``
+    covers it, and nothing loads code into it, so no ``'unsafe-eval'`` is needed."""
+    engine = (REPO_ROOT / "dashboard/src/map/mapEngine.ts").read_text()
+
+    assert 'from "maplibre-gl/dist/maplibre-gl-worker.mjs?url"' in engine
+    assert "setWorkerUrl(workerUrl)" in engine
+    assert "importScriptInWorkers(" not in engine
+    assert "worker-src 'self'" in POLICY
 
 
 def test_the_page_source_has_no_inline_script_or_style() -> None:

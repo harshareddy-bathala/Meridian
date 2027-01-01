@@ -1,6 +1,7 @@
 import { formatWindow } from "./format";
 import { causeWords, describeFinding, fetchLosses, type Loss, whyUndetermined } from "./losses";
 import type { Route } from "./route";
+import { SatelliteName } from "./SatelliteName";
 import { SimBadge } from "./SimBadge";
 import { SnapshotNote } from "./SnapshotNote";
 import { snapshotClass } from "./snapshot";
@@ -50,7 +51,7 @@ export function LossRow({ loss, go }: { loss: Loss; go: Go }) {
         </button>{" "}
         {loss.simulated && <SimBadge />}
       </td>
-      <td className="mono">{loss.satelliteId}</td>
+      <td><SatelliteName id={loss.satelliteId} /></td>
       <td>
         <strong>{loss.cause === "undetermined" ? "Undetermined" : causeWords(loss.cause)}</strong>
         {undetermined !== null && <p className="dim">{undetermined}</p>}

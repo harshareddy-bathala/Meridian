@@ -51,9 +51,15 @@ jobs:
       - name: pip-audit
         # --disable-pip: audit exactly what the lockfile pins, hashes included,
         # rather than letting pip resolve something else.
+        #
+        # One advisory is passed over. GHSA-rr9w-vmjp-9cg9 (CVE-2026-137940) is a
+        # crash in Pillow's ImageMath, and no release fixes it yet. Nothing here
+        # uses ImageMath, and tests/unit/test_pillow_advisory.py fails if that
+        # changes. Remove both when a fixed Pillow is released.
         run: |
           uvx "$PIP_AUDIT" --requirement "$RUNNER_TEMP/requirements.txt" \
-            --disable-pip --progress-spinner off
+            --disable-pip --progress-spinner off \
+            --ignore-vuln GHSA-rr9w-vmjp-9cg9
       - name: SBOM of the Python dependencies
         if: always()
         run: |

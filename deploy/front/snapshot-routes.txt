@@ -33,6 +33,7 @@
 /api/v1/conditions
 /api/v1/insights/model
 /api/v1/satellites/tracks
+/api/v1/satellites?limit=200
 /api/v1/assignments?limit=50&decision=scheduled
 /api/v1/aggregates
 /api/v1/events?limit=20
