@@ -21,6 +21,7 @@ REPO = Path(__file__).resolve().parents[2]
 TOOL = REPO / "deploy/tools/make_earth_tiles.py"
 TILES = REPO / "dashboard/public/assets"
 STYLE = REPO / "dashboard/src/map/mapStyle.ts"
+NIGHT = REPO / "dashboard/src/map/nightTiles.ts"
 
 
 @pytest.fixture(scope="module")
@@ -74,7 +75,8 @@ def test_every_tile_the_style_can_ask_for_is_committed(tool: ModuleType) -> None
     assert int(deepest.group(1)) == tool.MAX_ZOOM
     style = STYLE.read_text()
     assert 'EARTH_TILES = "/assets/earth/{z}/{x}/{y}.jpg"' in style
-    assert 'EARTH_NIGHT_TILES = "/assets/earth-night/{z}/{x}/{y}.jpg"' in style
+    night = NIGHT.read_text(encoding="utf-8")
+    assert 'EARTH_NIGHT_TILES = "/assets/earth-night/{z}/{x}/{y}.jpg"' in night
     for source in tool.SOURCES:
         root = TILES / source.directory
         expected = {

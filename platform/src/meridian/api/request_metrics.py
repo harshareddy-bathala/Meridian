@@ -155,6 +155,14 @@ def status_class_label(status: int) -> str:
     return f"{status // 100}xx"
 
 
+def _is_event_stream(start: Message) -> bool:
+    """Whether a response start opens a stream of server-sent events (D-410)."""
+    return any(
+        name.lower() == b"content-type" and value.startswith(b"text/event-stream")
+        for name, value in start.get("headers", ())
+    )
+
+
 class RequestMetricsMiddleware:
     """Pure ASGI middleware recording :data:`HTTP_REQUESTS` and its duration."""
 
@@ -177,11 +185,14 @@ class RequestMetricsMiddleware:
 
         started = time.perf_counter()
         status = _SERVER_ERROR_STATUS
+        stream_began: float | None = None
 
         async def send_noting_status(message: Message) -> None:
-            nonlocal status
+            nonlocal status, stream_began
             if message["type"] == "http.response.start":
                 status = int(message["status"])
+                if _is_event_stream(message):
+                    stream_began = time.perf_counter()
             await send(message)
 
         try:
@@ -193,6 +204,8 @@ class RequestMetricsMiddleware:
                 method=method_label(str(scope.get("method", ""))),
                 status_class=status_class_label(status),
             ).inc()
+            # A live stream lasts as long as its reader stays, which is not how
+            # long the platform took to answer. That ended when it began.
             HTTP_REQUEST_DURATION.labels(route=route).observe(
-                time.perf_counter() - started
+                (stream_began or time.perf_counter()) - started
             )

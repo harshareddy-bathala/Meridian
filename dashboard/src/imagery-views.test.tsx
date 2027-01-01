@@ -12,7 +12,8 @@ import { MarkerTable, SceneBody } from "./SceneViewer";
 import { decodeImagery, decodeSceneDetail, type SceneDetail } from "./imagery";
 import liveSource from "./Live.tsx?raw";
 import liveFiguresSource from "./LiveFigures.tsx?raw";
-import liveNowSource from "./LiveNow.tsx?raw";
+import liveCardsSource from "./LiveCards.tsx?raw";
+import liveStageSource from "./LiveStage.tsx?raw";
 
 // Leaflet reads `window` when it is imported, and these run with no DOM.
 vi.mock("./SceneMap", () => ({ SceneMap: () => null }));
@@ -129,7 +130,7 @@ describe("imagery on the other pages", () => {
   });
 
   it("leaves the live page without imagery: it is about the network now", () => {
-    for (const source of [liveSource, liveNowSource, liveFiguresSource]) {
+    for (const source of [liveSource, liveCardsSource, liveStageSource, liveFiguresSource]) {
       expect(source).not.toMatch(/from "\.\/(imagery|Imagery)"/);
     }
   });

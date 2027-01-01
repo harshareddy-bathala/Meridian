@@ -13,6 +13,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from meridian.api.live_feed import MAX_STREAMS
+
 FRONT = Path(__file__).resolve().parents[2] / "deploy" / "front"
 SNAPSHOT_INCLUDE = "include /etc/nginx/meridian/snapshot.conf;"
 
@@ -113,6 +115,23 @@ def test_the_station_planner_is_forwarded_and_never_kept() -> None:
     """
     body = _locations(_conf())["= /api/v1/plan"]
     assert body.strip() == "proxy_pass http://platform;"
+
+
+def test_the_live_stream_is_passed_on_as_written_and_never_kept() -> None:
+    """Buffered, a stream would reach nobody; kept, it would never end (D-410)."""
+    body = _locations(_conf())["= /api/v1/live/stream"]
+    assert _directives(body) == [
+        "proxy_pass http://platform;",
+        "proxy_buffering off;",
+        "proxy_read_timeout 60s;",
+    ]
+
+
+def test_the_front_has_room_for_every_live_stream() -> None:
+    """Two connections a stream, for each of two api workers, and some to spare."""
+    allowed = re.search(r"worker_connections (\d+);", _conf())
+    assert allowed is not None
+    assert int(allowed[1]) > 2 * 2 * MAX_STREAMS
 
 
 def test_imagery_files_are_forwarded_and_never_kept() -> None:

@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { formatDay, formatWindow } from "./format";
+import { REFRESH_MS } from "./refresh";
 import type { Route } from "./route";
 import { SatelliteName, useSatelliteName } from "./SatelliteName";
 import { describeValue, type Explanation as Explanation_ } from "./schedule";
@@ -198,10 +199,14 @@ export function Planned({ schedule }: { schedule: StationSchedule }) {
 
 export function ScheduleView({ stationId, go }: { stationId: string | null; go: Go }) {
   const directory = useStations();
-  const schedule = usePolled(`schedule:${stationId ?? ""}`, (fetcher, signal) =>
-    stationId === null ? Promise.resolve(null) : fetchStationSchedule(fetcher, stationId, signal),
+  const schedule = usePolled(
+    `schedule:${stationId ?? ""}`,
+    (fetcher, signal) =>
+      stationId === null ? Promise.resolve(null) : fetchStationSchedule(fetcher, stationId, signal),
+    REFRESH_MS,
+    ["passes"],
   );
-  const run = usePolled("latest-run", fetchLatestRun);
+  const run = usePolled("latest-run", fetchLatestRun, REFRESH_MS, ["passes"]);
   const snapshot = oldest(schedule.snapshot, run.snapshot);
   return (
     <section aria-labelledby="schedule-heading" className={snapshotClass("view", snapshot)}>

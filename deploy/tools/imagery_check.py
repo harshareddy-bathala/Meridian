@@ -126,23 +126,31 @@ def opened(context: Any, url: str, *, listen: bool) -> tuple[Any, list[str]]:
     if listen:
         page.add_init_script(CSP_LISTENER)
     page.goto(url)
-    page.wait_for_load_state("networkidle")
+    # Not "networkidle": the live stream (D-410) is one request that never ends.
+    page.locator("main h2, main h3").first.wait_for()
     page.wait_for_timeout(SETTLE_MS)
     return page, errors
+
+
+def themed(browser: Any, scheme: str, **options: Any) -> Any:
+    """A context whose reader has chosen ``scheme`` with the switch (D-409)."""
+    context = browser.new_context(**options)
+    context.add_init_script(f"localStorage.setItem('meridian-theme', '{scheme}')")
+    return context
 
 
 def walk(browser: Any, base: str, axe: str, pages: list[str], verdict: Verdict) -> None:
     for scheme in SCHEMES:
         for width in WIDTHS:
             size = {"width": width, "height": 900}
-            plain = browser.new_context(viewport=size, color_scheme=scheme)
-            loose = browser.new_context(
-                viewport=size, color_scheme=scheme, bypass_csp=True
-            )
+            plain = themed(browser, scheme, viewport=size)
+            loose = themed(browser, scheme, viewport=size, bypass_csp=True)
             for fragment in pages:
                 tag = f"{fragment} {width}px {scheme}"
                 page, errors = opened(plain, f"{base}/{fragment}", listen=True)
                 csp = page.evaluate("window.__csp")
+                worn = page.evaluate("document.documentElement.dataset.theme")
+                verdict.check(worn == scheme, f"{tag}: wears the theme", worn)
                 verdict.check(not errors, f"{tag}: no console error", errors[:2])
                 verdict.check(not csp, f"{tag}: no CSP violation", csp[:2])
                 verdict.check(not page.evaluate(WIDE), f"{tag}: no sideways scroll")

@@ -23,6 +23,7 @@ from meridian.api.dashboard import dashboard_directory, mount_dashboard
 from meridian.api.domain_collector import DomainCollector
 from meridian.api.errors import install_error_handlers, no_such_endpoint_response
 from meridian.api.imagery_files import router as imagery_files_router
+from meridian.api.live_feed import LiveFeed
 from meridian.api.msp import router as msp_router
 from meridian.api.owner.errors import install_owner_errors
 from meridian.api.owner.losses import router as owner_losses_router
@@ -31,11 +32,13 @@ from meridian.api.owner.receptions import router as owner_receptions_router
 from meridian.api.owner.reports import router as owner_reports_router
 from meridian.api.owner.sessions import router as owner_router
 from meridian.api.owner.station import router as owner_station_router
+from meridian.api.public.live_stream import marks_source
 from meridian.api.public.surface import router as public_router
 from meridian.api.rate_limits import RateLimiter, RateLimitMiddleware
 from meridian.api.request_limits import RequestSizeLimitMiddleware
 from meridian.api.request_metrics import RequestMetricsMiddleware
 from meridian.api.security_headers import SecurityHeadersMiddleware
+from meridian.api.stopping import call_when_stopping
 from meridian.config import Settings, load_settings
 from meridian.metrics.access import is_metrics_scrape_authorised
 from meridian.metrics.exposition import build_scrape_source, exposition
@@ -84,9 +87,12 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     # tunnel polls most often.
     app.state.pool = open_pool(settings)
     _seed_bootstrap_invite(app.state.pool, settings)
+    app.state.live_feed = LiveFeed(marks_source(app))
+    call_when_stopping(app.state.live_feed.close)
     try:
         yield
     finally:
+        app.state.live_feed.close()
         # In a finally, so a startup failure further down still returns the
         # connections rather than leaving backends alive on the Pi until the
         # server times them out.

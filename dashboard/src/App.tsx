@@ -5,6 +5,7 @@ import { fetchPlatformHealth } from "./health";
 import { Nav } from "./Nav";
 import type { Route } from "./route";
 import { SatelliteNamesProvider } from "./SatelliteName";
+import { ThemeToggle } from "./ThemeToggle";
 import { useRoute } from "./useRoute";
 import { ViewBoundary } from "./ViewBoundary";
 import { WaysIn } from "./WaysIn";
@@ -103,7 +104,10 @@ function Shell() {
           </svg>
           Meridian
         </h1>
-        <PlatformStatus />
+        <div className="masthead-end">
+          <PlatformStatus />
+          <ThemeToggle />
+        </div>
       </header>
       <Nav route={route} />
       <main id="content" ref={content} tabIndex={-1}>

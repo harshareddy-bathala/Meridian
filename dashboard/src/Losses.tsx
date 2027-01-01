@@ -1,5 +1,6 @@
 import { formatWindow } from "./format";
 import { causeWords, describeFinding, fetchLosses, type Loss, whyUndetermined } from "./losses";
+import { REFRESH_MS } from "./refresh";
 import type { Route } from "./route";
 import { SatelliteName } from "./SatelliteName";
 import { SimBadge } from "./SimBadge";
@@ -63,7 +64,7 @@ export function LossRow({ loss, go }: { loss: Loss; go: Go }) {
 
 /** The list, a part of the results page since Stage 37 (D-365). */
 export function LossesSection({ go }: { go: Go }) {
-  const losses = usePolled("losses", (fetcher, signal) => fetchLosses(fetcher, null, signal));
+  const losses = usePolled("losses", (fetcher, signal) => fetchLosses(fetcher, null, signal), REFRESH_MS, ["passes"]);
   return (
     <section aria-labelledby="losses-heading" className={snapshotClass("", losses.snapshot)}>
       <h3 id="losses-heading">Losses</h3>

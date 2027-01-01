@@ -67,6 +67,9 @@ class SubPoint:
     lon_deg: float
     """ISO 6709, −180 to +180."""
 
+    alt_km: float
+    """The satellite's height above the ellipsoid here, not the ground's."""
+
 
 @dataclass(frozen=True, slots=True)
 class ElementSet:

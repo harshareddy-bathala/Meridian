@@ -28,6 +28,7 @@ from meridian.api.public import (
     datasets,
     events,
     imagery,
+    live_stream,
     losses,
     observations,
     passes,
@@ -61,6 +62,7 @@ router.include_router(chain_warnings.router)
 router.include_router(schedule.router)
 router.include_router(conditions.router)
 router.include_router(events.router)
+router.include_router(live_stream.router)
 router.include_router(results.router)
 router.include_router(reports.router)
 router.include_router(datasets.router)

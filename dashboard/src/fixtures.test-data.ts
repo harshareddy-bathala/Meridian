@@ -272,9 +272,9 @@ export const tracksBody = {
       element_set_age_s: 21_600,
       element_set_source: "celestrak",
       track: [
-        { t: "2026-11-07T14:00:00Z", lat_deg: 10, lon_deg: 178 },
-        { t: "2026-11-07T14:01:00Z", lat_deg: 12, lon_deg: -178 },
-        { t: "2026-11-07T14:02:00Z", lat_deg: 14, lon_deg: -174 },
+        { t: "2026-11-07T14:00:00Z", lat_deg: 10, lon_deg: 178, alt_km: 820 },
+        { t: "2026-11-07T14:01:00Z", lat_deg: 12, lon_deg: -178, alt_km: 822 },
+        { t: "2026-11-07T14:02:00Z", lat_deg: 14, lon_deg: -174, alt_km: 824 },
       ],
     },
   ],

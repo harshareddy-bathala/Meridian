@@ -7,7 +7,7 @@ import { decodeEvent, describeEvent } from "./events";
 import { aggregatesBody, assignmentBody, eventBody, tracksBody } from "./fixtures.test-data";
 import { formatCountdown, formatMinute, formatUtcClock } from "./format";
 import { decodeAssignment, nextPass, passesUnderWay } from "./schedule";
-import { decodeTracks, describeOmission, describeOrbitAge, positionAt, trackLines } from "./tracks";
+import { decodeTracks, describeOmission, describeOrbitAge, expiredAt, positionAt, trackAhead } from "./tracks";
 
 const T0 = Date.parse("2026-11-07T14:00:00Z");
 
@@ -16,24 +16,35 @@ describe("a satellite's track", () => {
   const [meteor] = tracks.satellites;
   if (meteor === undefined) throw new Error("expected a satellite");
 
-  it("places the satellite between the two points around now", () => {
-    expect(positionAt(meteor.track, T0 + 90_000)).toEqual({ latDeg: 13, lonDeg: -176 });
+  it("places the satellite between the two points around now, along the great circle", () => {
+    const here = positionAt(meteor.track, T0 + 90_000);
+    // The middle of a great circle lies a little poleward of the middle latitude.
+    expect(here?.latDeg).toBeCloseTo(13.008, 3);
+    expect(here?.lonDeg).toBeCloseTo(-176.008, 2);
+    expect(here?.altKm).toBe(823);
+    expect(positionAt(meteor.track, T0)).toEqual({ latDeg: 10, lonDeg: 178, altKm: 820 });
   });
 
   it("crosses the antimeridian the short way round", () => {
     const halfway = positionAt(meteor.track, T0 + 30_000);
-    expect(halfway?.latDeg).toBe(11);
-    expect(Math.abs(halfway?.lonDeg ?? 0)).toBeCloseTo(180);
+    expect(halfway?.latDeg).toBeCloseTo(11.007, 3);
+    expect(Math.abs(halfway?.lonDeg ?? 0)).toBeCloseTo(180, 1);
   });
 
-  it("is not placed outside what was sampled", () => {
+  it("is not placed outside what was sampled, and says when it ran out", () => {
     expect(positionAt(meteor.track, T0 - 1)).toBeNull();
-    expect(positionAt(meteor.track, T0 + 180_001)).toBeNull();
+    expect(positionAt(meteor.track, T0 + 120_001)).toBeNull();
+    expect(expiredAt(meteor.track, T0 + 120_000)).toBeNull();
+    expect(expiredAt(meteor.track, T0 + 120_001)).toBe(T0 + 120_000);
   });
 
-  it("is drawn as lines split at the antimeridian, from now on", () => {
-    expect(trackLines(meteor.track, T0)).toEqual([[[12, -178], [14, -174]]]);
-    expect(trackLines(meteor.track, T0 + 60_000)).toEqual([[[12, -178], [14, -174]]]);
+  it("is drawn as one line from where it is, unbroken at the antimeridian", () => {
+    const line = trackAhead(meteor.track, T0);
+    expect(line.map(([lon]) => lon)).toEqual([178, 182, 186]);
+    const [start, ...ahead] = trackAhead(meteor.track, T0 + 90_000);
+    expect(start?.[0]).toBeCloseTo(-176.008, 2);
+    expect(ahead).toHaveLength(1);
+    expect(ahead[0]?.[0]).toBeCloseTo(-174, 9);
   });
 
   it("says how old its orbit is, and warns when it is stale", () => {

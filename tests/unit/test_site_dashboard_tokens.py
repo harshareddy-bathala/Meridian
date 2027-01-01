@@ -25,7 +25,9 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 SITE_CSS = (ROOT / "site" / "style.css").read_text(encoding="utf-8")
 DASHBOARD = ROOT / "dashboard" / "src"
-APP_CSS = (DASHBOARD / "app.css").read_text(encoding="utf-8")
+APP_CSS = "\n".join(
+    (DASHBOARD / name).read_text(encoding="utf-8") for name in ("app.css", "design.css")
+)
 TOKENS_CSS = (DASHBOARD / "tokens.css").read_text(encoding="utf-8")
 
 
@@ -88,5 +90,7 @@ def test_the_dashboard_loads_the_tokens_before_its_own_stylesheet() -> None:
     assert main.index('import "./tokens.css";') < main.index('import "./app.css";')
 
 
-def test_the_site_never_takes_dark_from_the_system() -> None:
-    assert "prefers-color-scheme: dark" not in SITE_CSS
+def test_neither_surface_takes_dark_from_the_system() -> None:
+    # Dark is the reader's switch on both (D-344, D-409).
+    for css in (SITE_CSS, TOKENS_CSS, APP_CSS):
+        assert "prefers-color-scheme: dark" not in css

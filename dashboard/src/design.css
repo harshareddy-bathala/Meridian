@@ -1,0 +1,290 @@
+/* The dashboard as the site's working instrument (D-409): the site's paper,
+   ink and serif, its signal colours kept to their meanings, and its switch
+   between light and dark. */
+
+/* Source Serif 4, the site's display face, from the same unmodified file
+   (SIL OFL-1.1, ATTRIBUTION.md): view titles and large figures only. */
+@font-face {
+  font-family: "Source Serif 4";
+  src: url("./fonts/SourceSerif4-Variable.woff2") format("woff2");
+  font-weight: 200 900;
+  font-display: swap;
+}
+
+/* ------------------------------------------------------------- the chart --
+   The map's own colours: paper land on a cooler sea, drawn in ink. --map-night
+   is laid once for each band of twilight, so four of them make full night. The
+   grounds, the ink and the signal colours are the site's, from tokens.css. */
+
+:root {
+  --map-land: #F8F6F1;
+  --map-water: #DCE2E1;
+  --map-coast: #7E786C;
+  --map-border: #ADA597;
+  --map-grid: #D3CCBF;
+  --map-name: #4F545D;
+  --map-water-name: #5A686E;
+  --map-night: rgba(22, 24, 29, 0.07);
+}
+
+:root[data-theme="dark"] {
+  --map-land: #232932;
+  --map-water: #10141B;
+  --map-coast: #6A7280;
+  --map-border: #464E5A;
+  --map-grid: #2B323D;
+  --map-name: #B4B9C1;
+  --map-water-name: #8496A0;
+  --map-night: rgba(0, 0, 0, 0.12);
+}
+
+/* -------------------------------------------------------------- masthead -- */
+
+.masthead h1 {
+  font: 500 0.95rem/1 var(--sans);
+  letter-spacing: 0.32em;
+  text-transform: uppercase;
+}
+.masthead h1 svg { width: 1.4rem; height: 1.4rem; margin-inline-end: var(--space-2); }
+
+.masthead-end { display: flex; align-items: center; gap: var(--space-4); }
+
+.theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--target);
+  height: var(--target);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--ink-dim);
+  cursor: pointer;
+  transition: background-color 160ms ease, color 160ms ease;
+}
+.theme-toggle:hover, .theme-toggle:focus-visible { background: var(--surface); color: var(--ink); }
+.theme-toggle svg {
+  width: 1.15rem;
+  height: 1.15rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+:focus-visible { outline: 2px solid var(--signal); outline-offset: 3px; }
+
+/* ------------------------------------------------------------ view head --
+   A view opens as a site page does: a small line in the signal colour, the
+   title in the serif, and one sentence that says where things stand. */
+
+.view-head {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: var(--space-4) var(--space-6);
+  flex-wrap: wrap;
+  margin-bottom: var(--space-5);
+}
+.eyebrow { display: flex; align-items: center; gap: var(--space-3); margin: 0 0 var(--space-2); color: var(--signal); font-weight: 500; font-size: var(--step--1); }
+.view-title {
+  margin: 0;
+  font: 420 var(--step-3)/1.02 "Source Serif 4", Georgia, serif;
+  letter-spacing: -0.02em;
+}
+.view-lede { margin: var(--space-3) 0 0; max-width: 46ch; text-wrap: balance; color: var(--ink-dim); font-size: var(--step-1); line-height: 1.45; }
+
+.utc {
+  margin: 0;
+  font-family: var(--mono);
+  color: var(--muted);
+  font-size: 0.75rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.utc time {
+  display: block;
+  color: var(--ink);
+  font: 420 clamp(1.75rem, 1.2rem + 1.6vw, 2.5rem)/1.1 "Source Serif 4", Georgia, serif;
+  letter-spacing: 0;
+  text-transform: none;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+/* ------------------------------------------------------- segmented control --
+   The site's ink pill, as a choice of two: the chosen one filled in ink. */
+
+.segmented {
+  display: inline-flex;
+  padding: 3px;
+  gap: 2px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-pill);
+  background: var(--bg);
+}
+.segmented button {
+  min-height: 2.25rem;
+  padding: 0 var(--space-4);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--ink-dim);
+  font: 500 var(--step--1)/1 var(--sans);
+  cursor: pointer;
+  transition: background-color 160ms ease, color 160ms ease;
+}
+.segmented button:hover { color: var(--ink); background: var(--surface); }
+.segmented button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+.segmented button:focus-visible { outline-offset: 1px; }
+
+/* -------------------------------------------------------------- the chart -- */
+
+.meridian-map { margin: 0 0 var(--space-5); }
+.meridian-map-frame { position: relative; }
+.meridian-map figcaption { margin-top: var(--space-2); font-size: var(--step--1); }
+
+.meridian-map-canvas {
+  height: min(62vh, 32rem);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-2);
+  overflow: hidden;
+  /* Space around the globe is paper, so the tinted sea reads as a sphere. */
+  background: var(--bg);
+}
+
+.meridian-map-tools {
+  position: absolute;
+  top: var(--space-3);
+  left: var(--space-3);
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.map-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-5);
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  color: var(--ink-dim);
+  font-size: 0.8125rem;
+  list-style: none;
+}
+.map-legend li { display: flex; align-items: center; gap: var(--space-2); }
+.key { display: inline-block; flex: none; }
+.key-track { width: 1.25rem; border-top: 2px dashed var(--trace); }
+.key-footprint { width: 0.9rem; height: 0.9rem; border: 1px solid var(--trace); border-radius: 50%; background: color-mix(in srgb, var(--trace) 12%, transparent); }
+.key-night { width: 1.1rem; height: 0.7rem; background: color-mix(in srgb, var(--ink) 35%, var(--bg)); }
+:root[data-theme="dark"] .key-night { background: #000; outline: 1px solid var(--rule); }
+.key-link { width: 1.25rem; border-top: 2px solid var(--signal); }
+.key-station { width: 0.7rem; height: 0.7rem; border-radius: 50%; background: var(--online); box-shadow: 0 0 0 2px var(--bg); }
+.key-simulated { width: 0.7rem; height: 0.7rem; border-radius: 50%; border: 2px solid var(--online); }
+
+.meridian-map .maplibregl-popup-content {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-1);
+  background: var(--bg);
+  color: var(--ink);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.12);
+  font: var(--step--1) / 1.45 var(--sans);
+}
+.meridian-map .maplibregl-popup-content div:first-child { font-weight: 500; }
+.meridian-map .maplibregl-popup-tip { display: none; }
+
+/* MapLibre's stylesheet comes with the map's own chunk, after this one, so
+   these name its elements twice to outrank it. */
+.meridian-map .maplibregl-ctrl.maplibregl-ctrl-attrib {
+  background: var(--bg);
+  color: var(--ink-dim);
+  font-size: 0.75rem;
+}
+.meridian-map .maplibregl-ctrl.maplibregl-ctrl-attrib a { color: var(--ink-dim); text-decoration: underline; }
+:root[data-theme="dark"] .meridian-map .maplibregl-ctrl-attrib-button { filter: invert(1); }
+
+/* ------------------------------------------------------------ live layout -- */
+
+.live-grid {
+  display: grid;
+  gap: var(--space-4);
+  margin-bottom: var(--space-6);
+}
+.live-grid .meridian-map { margin: 0; align-self: start; }
+.live-grid .meridian-map-canvas { height: clamp(26rem, 58vh, 40rem); }
+
+.live-grid > *, .live-below > * { min-width: 0; }
+.now-rail { display: grid; gap: var(--space-3); align-content: start; }
+.live-below { display: grid; gap: var(--space-3); margin-bottom: var(--space-6); }
+
+/* The map in words: closed until asked for, open where there is no map. */
+.map-table { margin-top: var(--space-3); }
+.map-table summary { min-height: var(--target); display: flex; align-items: center; text-decoration: underline; text-underline-offset: 0.2em; }
+.map-table .table-scroll { max-height: 24rem; overflow: auto; }
+
+@media (min-width: 48rem) {
+  .now-rail, .live-below { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (min-width: 64rem) {
+  .now-rail { grid-template-columns: 1fr; }
+  .live-grid { grid-template-columns: minmax(0, 1fr) minmax(17rem, 22rem); }
+}
+
+.now-card {
+  padding: var(--space-4);
+  border-radius: var(--radius-2);
+  background: var(--surface);
+}
+.now-card p { margin-block: 0 var(--space-2); }
+.now-card > :last-child { margin-bottom: 0; }
+.now-card ul { margin-block: 0 var(--space-2); }
+.now-card .card-age { margin-block: var(--space-3) 0; color: var(--muted); font-size: 0.8125rem; }
+.now-card h3 {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+  font: 500 0.75rem/1.4 var(--mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.dot { width: 0.5rem; height: 0.5rem; border-radius: 50%; flex: none; }
+.dot-signal { background: var(--signal); box-shadow: 0 0 0 3px color-mix(in srgb, var(--signal) 22%, transparent); }
+.dot-trace { background: var(--trace); }
+.dot-ink { background: var(--ink); }
+
+.now-card .now-pass { margin: 0; }
+.now-card .now-pass + .now-pass { margin-top: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--rule); }
+.now-pass .sat { display: block; font-weight: 500; }
+.now-pass .where { color: var(--ink-dim); font-size: var(--step--1); }
+.now-pass .when {
+  display: block;
+  margin-top: var(--space-1);
+  font: 420 var(--step-1)/1.2 "Source Serif 4", Georgia, serif;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+.now-card .more { margin: var(--space-3) 0 0; color: var(--muted); font-size: var(--step--1); }
+
+.orbit-list { margin: 0; padding: 0; list-style: none; font-size: var(--step--1); color: var(--ink-dim); }
+.orbit-list li + li { margin-top: var(--space-2); }
+.orbit-list strong { display: block; color: var(--ink); font-weight: 500; }
+
+@media (max-width: 39.9375rem) {
+  .meridian-map-tools { position: static; margin-bottom: var(--space-2); }
+}
+
+/* The view the reader is on, as on the site: a quiet ground, not a block of ink. */
+.nav a[aria-current] { background: var(--surface); color: var(--ink); box-shadow: inset 2px 0 0 var(--signal); }
+
+/* Every view's title in the site's serif, as Live's is. */
+.dashboard main h2 {
+  font-family: "Source Serif 4", Georgia, serif;
+  font-weight: 420;
+  letter-spacing: -0.02em;
+}

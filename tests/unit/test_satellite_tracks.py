@@ -39,12 +39,14 @@ class FakeOrbit:
         self.calls.append((element_set.satellite_id, start, end, step_s))
         count = int((end - start).total_seconds() // step_s)
         if element_set.satellite_id in self.failing:
-            return [SubPoint(t=start, lat_deg=float("nan"), lon_deg=float("nan"))]
+            nan = float("nan")
+            return [SubPoint(t=start, lat_deg=nan, lon_deg=nan, alt_km=nan)]
         return [
             SubPoint(
                 t=start + timedelta(seconds=i * step_s),
                 lat_deg=12.345678 + i,
                 lon_deg=-170.001 - i,
+                alt_km=820.4 + i,
             )
             for i in range(count)
         ]
@@ -95,6 +97,14 @@ def test_points_are_published_to_a_hundredth_of_a_degree() -> None:
 
     first = body.satellites[0].track[0]
     assert (first.lat_deg, first.lon_deg) == (12.35, -170.0)
+
+
+def test_a_points_height_is_published_to_a_whole_kilometre() -> None:
+    body = build_tracks(
+        FakeOrbit(), [satellite("norad:1")], {"norad:1": stored("norad:1")}, AT
+    )
+
+    assert [one.alt_km for one in body.satellites[0].track[:2]] == [820, 821]
 
 
 def test_a_track_carries_its_element_sets_age_source_and_activity() -> None:

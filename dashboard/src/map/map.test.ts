@@ -3,20 +3,10 @@
 import { describe, expect, it } from "vitest";
 
 import type { Station } from "../stations";
-import { circle, graticuleCollection, precisionRadiusKm } from "./geometry";
-import { buildStyle, EARTH_TILES, type MapColours } from "./mapStyle";
-import { stationBounds, stationPoints, stationRings } from "./stationFeatures";
-
-const COLOURS: MapColours = {
-  ground: "#000001",
-  surface: "#000002",
-  rule: "#000003",
-  ink: "#000004",
-  online: "#000005",
-  stale: "#000006",
-  offline: "#000007",
-  simulated: "#000008",
-};
+import { circle, precisionRadiusKm } from "./geometry";
+import { buildStyle, EARTH_TILES } from "./mapStyle";
+import { stationBounds, stationPoints, stationRings, stationsFacing } from "./stationFeatures";
+import { COLOURS, EMPTY_STYLE_DATA } from "./style.test-data";
 
 function station(overrides: Partial<Station> = {}): Station {
   return {
@@ -75,7 +65,12 @@ describe("stations as features", () => {
   it("are points at the published position, carrying whether they are simulated", () => {
     const [feature] = stationPoints([station()]).features;
     expect(feature?.geometry.coordinates).toEqual([77.59, 12.97]);
-    expect(feature?.properties).toEqual({ stationId: "st_1", name: "Bench", simulated: true, liveness: "online" });
+    expect(feature?.properties).toEqual({
+      stationId: "st_1",
+      name: "Bench",
+      simulated: true,
+      liveness: "online",
+    });
   });
 
   it("carry a ring as wide as their precision", () => {
@@ -89,42 +84,59 @@ describe("stations as features", () => {
     expect(stationBounds(stations)).toEqual([18.4, -33.9, 77.59, 12.97]);
     expect(stationBounds([])).toBeNull();
   });
+
+  it("turn the globe to a physical station, or to the middle of a fleet without one", () => {
+    const far = station({ stationId: "st_2", latDeg: -33, lonDeg: 17.59 });
+    expect(stationsFacing([station(), far])).toEqual([47.59, (12.97 - 33) / 2]);
+    expect(stationsFacing([station(), { ...far, simulated: false }])).toEqual([17.59, -33]);
+  });
 });
 
 describe("the map's style", () => {
-  const data = { graticule: graticuleCollection(), stations: stationPoints([]), rings: stationRings([]) };
-
   it("asks for nothing but this origin", () => {
-    const text = JSON.stringify(buildStyle(COLOURS, "globe", data, true));
+    const text = JSON.stringify(
+      buildStyle(COLOURS, EMPTY_STYLE_DATA, { projection: "globe", earth: true, basemap: false, ground: "imagery" }),
+    );
     expect(text).not.toMatch(/https?:\/\//);
     expect(text).toContain(EARTH_TILES);
   });
 
-  it("draws the ground, the Earth, the graticule, the rings, the halos and the stations, in order", () => {
-    const style = buildStyle(COLOURS, "mercator", data, true);
+  it("draws the ground, the Earth, the graticule, the stations, then the sky above them, in order", () => {
+    const style = buildStyle(COLOURS, EMPTY_STYLE_DATA, { projection: "mercator", earth: true, basemap: false, ground: "imagery" });
     expect(style.layers.map((layer) => layer.id)).toEqual([
       "ground",
       "earth",
       "graticule",
+      "footprints",
+      "footprint-edges",
       "station-rings",
       "station-ring-edges",
       "station-halos",
       "stations",
+      "satellite-tracks",
+      "pass-links",
+      "satellite-rings",
+      "satellites",
     ]);
     expect(style.projection).toEqual({ type: "mercator" });
   });
 
   it("without the Earth, draws the graticule at full strength on the ground", () => {
-    const style = buildStyle(COLOURS, "globe", data, false);
+    const style = buildStyle(COLOURS, EMPTY_STYLE_DATA, { projection: "globe", earth: false, basemap: false, ground: "imagery" });
     expect(style.sources.earth).toBeUndefined();
     const graticule = style.layers.find((layer) => layer.id === "graticule");
     expect(graticule?.paint).toMatchObject({ "line-opacity": 1 });
   });
 
   it("draws a simulated station hollow, so the difference survives greyscale", () => {
-    const stations = buildStyle(COLOURS, "globe", data, true).layers.find((layer) => layer.id === "stations");
+    const stations = buildStyle(COLOURS, EMPTY_STYLE_DATA, {
+      projection: "globe",
+      earth: true,
+      basemap: false,
+      ground: "imagery",
+    }).layers.find((layer) => layer.id === "stations");
     expect(stations?.paint).toMatchObject({
-      "circle-opacity": ["case", ["==", ["get", "liveness"], "never_seen"], 0, ["get", "simulated"], 0.1, 0.6],
+      "circle-opacity": ["case", ["==", ["get", "liveness"], "never_seen"], 0, ["get", "simulated"], 0, 1],
     });
   });
 });

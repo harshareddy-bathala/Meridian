@@ -130,6 +130,7 @@ def build_tracks(
                             t=point.t,
                             lat_deg=round(point.lat_deg, DECIMALS),
                             lon_deg=round(point.lon_deg, DECIMALS),
+                            alt_km=round(point.alt_km),
                         )
                         for point in sampled
                     ],

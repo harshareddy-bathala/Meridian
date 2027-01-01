@@ -1,6 +1,7 @@
 import { formatDay, formatWindow } from "./format";
 import { causeWords } from "./losses";
 import { LossesSection } from "./Losses";
+import { REFRESH_MS } from "./refresh";
 import {
   describeBudget,
   describeCapture,
@@ -51,7 +52,7 @@ export function Population({ population }: { population: PopulationSummary }) {
 }
 
 function ThirtyDays() {
-  const reliability = usePolled("reliability", fetchNetworkReliability);
+  const reliability = usePolled("reliability", fetchNetworkReliability, REFRESH_MS, ["passes"]);
   const value = reliability.value;
   if (value === null) {
     return reliability.error === null ? <p className="dim">Loading the reliability figures…</p> : <p role="alert">{reliability.error}</p>;
@@ -103,7 +104,7 @@ const olderResults: LoadPage<PassResult> = async (fetcher, cursor, signal) => {
 };
 
 function ResultTable({ go }: { go: Go }) {
-  const newest = usePolled("results", (fetcher, signal) => fetchResults(fetcher, null, signal));
+  const newest = usePolled("results", (fetcher, signal) => fetchResults(fetcher, null, signal), REFRESH_MS, ["passes"]);
   const { older, hasMore, more, error } = useOlderPages(olderResults, newest.value?.nextCursor ?? null);
   if (newest.value === null) {
     return newest.error === null ? <p className="dim">Loading the results…</p> : <p role="alert">{newest.error}</p>;

@@ -53,6 +53,7 @@ __all__ = [
     "SIGN_IN_RATE",
     "RateLimitMiddleware",
     "RateLimiter",
+    "client_address",
 ]
 
 _log = logging.getLogger(__name__)
@@ -119,7 +120,7 @@ class RateLimiter:
             client_header: Lower-cased name of the header that carries the
                 caller's address, or empty to use the peer address.
         """
-        self._client_header = client_header.encode("latin-1")
+        self._client_header = client_header
         self.stores = {
             "heartbeat": BucketStore(HEARTBEAT_RATE, clock=clock),
             "observations": BucketStore(OBSERVATIONS_RATE, clock=clock),
@@ -152,12 +153,13 @@ class RateLimiter:
         path = cast(str, scope["path"])
         headers = _headers(scope)
         if path.startswith(_IMAGERY_PREFIX):
-            return [("imagery_files", self._client(scope, headers))]
+            return [("imagery_files", client_address(scope, self._client_header))]
         if is_public_surface(path) or path.startswith(_OWNER_PREFIX):
-            return _client_charges(path, scope, self._client(scope, headers))
+            client = client_address(scope, self._client_header)
+            return _client_charges(path, scope, client)
         if not path.startswith(_MSP_PREFIX):
             return []
-        charges = [("msp", self._client(scope, headers))]
+        charges = [("msp", client_address(scope, self._client_header))]
         endpoint = _token_endpoint(path)
         token = _bearer_token(headers)
         if endpoint is not None and token is not None:
@@ -166,15 +168,24 @@ class RateLimiter:
             charges.append((endpoint, hashlib.sha256(token).hexdigest()))
         return charges
 
-    def _client(self, scope: Scope, headers: Iterable[tuple[bytes, bytes]]) -> str:
-        if self._client_header:
-            for name, value in headers:
-                if name == self._client_header and value.strip():
-                    return value.split(b",")[0].strip().decode("latin-1")
-        peer = scope.get("client")
-        if peer is None:
-            return _UNKNOWN_CLIENT
-        return cast(str, peer[0])
+
+def client_address(scope: Scope, client_header: str) -> str:
+    """Who is asking, as every limit counts callers.
+
+    Args:
+        scope: The request's ASGI scope.
+        client_header: Lower-cased name of the header that carries the caller's
+            address, or empty to use the peer address (D-206).
+    """
+    if client_header:
+        wanted = client_header.encode("latin-1")
+        for name, value in _headers(scope):
+            if name == wanted and value.strip():
+                return value.split(b",")[0].strip().decode("latin-1")
+    peer = scope.get("client")
+    if peer is None:
+        return _UNKNOWN_CLIENT
+    return cast(str, peer[0])
 
 
 def _client_charges(path: str, scope: Scope, client: str) -> list[tuple[str, str]]:

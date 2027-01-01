@@ -46,9 +46,12 @@ flowchart TD
 
 # Where the build has got to
 
-*Snapshot taken 2026-12-15. The stages below are written as instructions and stay in that tense once built, so this is the one place that says which of them are behind you. If this note looks old, trust `git log` over it.*
+*Snapshot taken 2027-01-01. The stages below are written as instructions and stay in that tense once built, so this is the one place that says which of them are behind you. If this note looks old, trust `git log` over it.*
 
 **Stages 36 to 41 were added on 2026-11-07, after every earlier stage was built**: the platform in a cloud, monitored (36); the dashboard for readers who own no station (37); open imagery, placed and explained (38); the station owner's page (39); a real station joining (40); and first light and completion (41).
+
+**The dashboard and site redesign is under way, beside the stages** (2027-01-01). It adds no stage and no migration. Parts 1 to 4 are built: grouped navigation (D-407), the map's engine and its Earth (D-408), the Live globe with one theme across the site and the dashboard (D-409), and the live stream with each satellite's height and the Sun's position (D-410, D-411). Two parts remain: the other maps, after which Leaflet goes (D-412), and the site (D-413).
+- **Owed, not done:** trying the live stream through the public tunnel, which needs the cloud host updated.
 
 **Stage 39's software is built** (2026-12-15). Its decisions are D-381 through D-385, and D-107 is settled as option (c). `docs/OPERATIONS.md` § Station owners is its runbook, and its migration is 0033. Stage 40 is next.
 - **The completion gate passes, on a local platform serving the built dashboard.** *An owner signs in with a key, sees their station in full and their reports, declares a maintenance window that changes the next schedule, and nothing about them is stored but the key's hash.*

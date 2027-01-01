@@ -39,7 +39,7 @@ import { decodeWeekly } from "./reports";
 import { Population, ResultRow } from "./Results";
 import { decodeResult } from "./results";
 import { TodayFigures, Week } from "./LiveFigures";
-import { Orbits, Overhead } from "./LiveNow";
+import { Orbits, PassNext, PassNow } from "./LiveCards";
 import { decodeAssignment } from "./schedule";
 import { decodeTracks } from "./tracks";
 import { decodeNetworkWarning } from "./networkWarnings";
@@ -185,7 +185,7 @@ describe("the live page", () => {
     expect(badges(measured)).toBe(0);
     const pass = decodeAssignment(assignmentBody("as_1"), "a");
     const now = new Date(Date.parse(pass.startAt) + 60_000);
-    expect(badges(renderToStaticMarkup(<Overhead passes={[pass]} now={now} names={names} />))).toBe(1);
+    expect(badges(renderToStaticMarkup(<PassNow passes={[pass]} note={null} readAt={now} now={now} names={names} />))).toBe(1);
   });
 
   it("draws an unsettled day hollow, and says so in words beside it", () => {
@@ -205,9 +205,9 @@ describe("the live page", () => {
     expect(renderToStaticMarkup(<Feed events={[]} names={names} go={go} />)).toContain(
       "Nothing was recorded in the last week.",
     );
-    const quiet = renderToStaticMarkup(<Overhead passes={[]} now={new Date()} names={names} />);
-    expect(quiet).toContain("No scheduled pass is under way.");
-    expect(quiet).toContain("No later pass is scheduled yet.");
+    const quiet = { passes: [], note: null, readAt: null, now: new Date(), names };
+    expect(renderToStaticMarkup(<PassNow {...quiet} />)).toContain("No scheduled pass is under way.");
+    expect(renderToStaticMarkup(<PassNext {...quiet} />)).toContain("No later pass is scheduled yet.");
     expect(renderToStaticMarkup(<Orbits tracks={{ at: "", satellites: [], omitted: [] }} />)).toContain(
       "No satellite is tracked yet.",
     );

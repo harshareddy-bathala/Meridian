@@ -320,7 +320,8 @@ REVIEWED = {
         "skill_interval",
     },
     "NotComputableConfiguration": {"computable", "name", "reason"},
-    "PublicConditions": {"as_of", "cloud_cover", "kp", "status"},
+    "PublicConditions": {"as_of", "cloud_cover", "kp", "status", "sun"},
+    "SubsolarPosition": {"at", "lat_deg", "lon_deg"},
     "PublicSample": {
         "lat_deg",
         "lon_deg",
@@ -580,6 +581,7 @@ REVIEWED = {
         "window_end",
         "window_start",
     },
+    "LiveChange": {"at", "kinds"},
     "PublicEvent": {
         "assignment_id",
         "at",
@@ -635,7 +637,7 @@ REVIEWED = {
         "track",
     },
     "SatelliteTracks": {"at", "horizon_s", "omitted", "satellites", "status", "step_s"},
-    "TrackPoint": {"lat_deg", "lon_deg", "t"},
+    "TrackPoint": {"alt_km", "lat_deg", "lon_deg", "t"},
     # The station planner (D-370). The place is the reader's, used and echoed
     # to a tenth of a degree; windows and angles as every pass's (D-093).
     "PublicPlan": {

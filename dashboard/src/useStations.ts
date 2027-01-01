@@ -1,13 +1,11 @@
 import { useEffect, useState } from "react";
 
+import { REFRESH_MS } from "./refresh";
 import { type Snapshot, watchSnapshots } from "./snapshot";
 import { fetchAllStations, type Station } from "./stations";
+import { useLiveStream } from "./useLiveStream";
 
-/**
- * D-030's heartbeat interval. Polling faster cannot show anything new, because
- * liveness only changes when a heartbeat arrives or a threshold passes.
- */
-export const REFRESH_MS = 30_000;
+const STATIONS = ["stations"] as const;
 
 export interface StationsState {
   /** The last directory that loaded, kept on screen through a failed refresh. */
@@ -23,7 +21,13 @@ export interface StationsState {
   error: string | null;
 }
 
+/**
+ * The directory, read again when the stream says a station joined, left or
+ * changed liveness, and every 30 s whether or not it does: it shows how long ago
+ * each station was heard, and a heartbeat alone is not a change (D-410).
+ */
 export function useStations(): StationsState {
+  const { changes } = useLiveStream(STATIONS);
   const [state, setState] = useState<StationsState>({
     stations: null,
     fetchedAt: null,
@@ -53,7 +57,7 @@ export function useStations(): StationsState {
       window.clearInterval(timer);
       controller.abort();
     };
-  }, []);
+  }, [changes]);
 
   return state;
 }

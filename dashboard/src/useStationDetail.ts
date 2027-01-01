@@ -11,7 +11,7 @@ import {
   type Assignment,
   type LatestHeartbeat,
 } from "./schedule";
-import { REFRESH_MS } from "./useStations";
+import { REFRESH_MS } from "./refresh";
 
 export interface StationDetailState {
   /** Undefined while loading; null when the station has never reported. */
